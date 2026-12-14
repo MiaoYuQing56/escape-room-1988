@@ -1,97 +1,69 @@
-import { Peer } from "https://esm.sh/peerjs@1.5.4";
-
 // ==========================================
-// 免申請、零伺服器依賴：PeerJS 點對點即時直連引擎
-// 1988 作為房主建立固定房號 ID，2026 輸入同房號直接點對點連線！
+// 步驟一：穩定版 MQTT 跨裝置即時雙向通道（支援手機/筆電/不同網路秒傳）
 // ==========================================
-let peer = null;
-let conn = null;
-const localChannel = new BroadcastChannel("escape_1988_peer_v6");
-const myClientId = Math.random().toString(36).substring(2, 10);
+let mqttClient = null;
+let isConnected = false;
+const myClientId = "yzu_" + Math.random().toString(36).substring(2, 10);
+const localChannel = new BroadcastChannel("escape_1988_mqtt_backup");
 
 const modeBadge = document.getElementById("sync-mode-badge");
-if (modeBadge) {
-  modeBadge.textContent = "🟢 點對點跨裝置直連引擎已就緒（免申請帳號、100% 互通）";
-  modeBadge.style.color = "#86efac";
-}
+const chatHeader = document.querySelector(".chat-header");
 
-function setupPeerConnection(roomId, era) {
-  // 清洗房號只留英數字，避免 PeerJS ID 格式錯誤
-  const cleanRoom = roomId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() || "YZU1988";
-  const hostPeerId = `yzu-escape-1988-host-${cleanRoom}`;
+function initMqttBroker() {
+  // 連接全球高穩定公開 MQTT WebSocket 伺服器
+  mqttClient = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+    clientId: myClientId,
+    clean: true,
+    reconnectPeriod: 2000
+  });
 
-  if (era === "1988") {
-    // 1988 過去線擔任房主（Host）
-    peer = new Peer(hostPeerId);
-
-    peer.on("open", () => {
-      updateGhostOrTopStatus("📡 1988 房主頻道已建立，等待 2026 隊友連入...");
-    });
-
-    peer.on("connection", (incomingConn) => {
-      conn = incomingConn;
-      bindConnEvents(conn);
-      setTimeout(() => {
-        pushChat("系統", "🔗 2026 現代線隊友已成功連入本房間！", true);
-        sendPacket("FULL_SYNC", currentState);
-      }, 500);
-    });
-
-    peer.on("error", (err) => {
-      if (err.type === "unavailable-id") {
-        // 若該房號已有 1988 房主，改用隨機 ID 連入
-        peer = new Peer();
-        peer.on("open", () => {
-          conn = peer.connect(hostPeerId);
-          bindConnEvents(conn);
-        });
-      }
-    });
-  } else {
-    // 2026 現代線主動連線至 1988 房主
-    peer = new Peer();
-
-    peer.on("open", () => {
-      connectToHost(hostPeerId);
-    });
-  }
-}
-
-function connectToHost(hostPeerId) {
-  if (!peer || peer.destroyed) return;
-  conn = peer.connect(hostPeerId, { reliable: true });
-  bindConnEvents(conn);
-
-  // 若 1988 還沒進房，每 2.5 秒自動重試連線直到連上為止
-  const retryTimer = setInterval(() => {
-    if (conn && conn.open) {
-      clearInterval(retryTimer);
-      return;
+  mqttClient.on("connect", () => {
+    isConnected = true;
+    if (modeBadge) {
+      modeBadge.textContent = "🟢 雲端即時通訊伺服器已連線（跨裝置聊天室就緒）";
+      modeBadge.style.color = "#86efac";
     }
-    conn = peer.connect(hostPeerId, { reliable: true });
-    bindConnEvents(conn);
-  }, 2500);
-}
-
-function bindConnEvents(connection) {
-  connection.on("open", () => {
-    sendPacket("REQUEST_SYNC", {});
+    if (chatHeader) {
+      chatHeader.textContent = "📻 跨時空無線電（🟢 已連線）";
+    }
+    // 如果已經在房間裡，自動訂閱該房間頻道
+    if (currentRoomId) {
+      subscribeRoomTopic(currentRoomId);
+    }
   });
 
-  connection.on("data", (data) => {
-    if (!data || data.senderId === myClientId) return;
-    handleIncomingPacket(data);
+  mqttClient.on("reconnect", () => {
+    if (chatHeader) chatHeader.textContent = "📻 跨時空無線電（🟡 重新連線中...）";
+  });
+
+  mqttClient.on("message", (topic, messageBuffer) => {
+    try {
+      const data = JSON.parse(messageBuffer.toString());
+      // 忽略自己發出去的訊息，只接收隊友傳來的
+      if (data.senderId === myClientId) return;
+      handleIncomingPacket(data);
+    } catch (e) {
+      console.error("封包解析失敗", e);
+    }
   });
 }
 
-function updateGhostOrTopStatus(text) {
-  const el = document.getElementById("ghost-status");
-  if (el && currentState.ghostState === "safe") {
-    el.textContent = text;
-  }
+function subscribeRoomTopic(roomId) {
+  if (!mqttClient || !isConnected) return;
+  const topic = `yzu/escape1988/room/${roomId}`;
+  mqttClient.subscribe(topic, (err) => {
+    if (!err) {
+      // 訂閱成功後，發送進房廣播並向隊友要歷史紀錄
+      sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
+      sendPacket("REQUEST_SYNC", {});
+    }
+  });
 }
 
-// 同電腦雙分頁備援同步
+// 啟動 MQTT 連線
+initMqttBroker();
+
+// 同電腦雙分頁備援
 localChannel.onmessage = (e) => {
   if (e.data.roomId === currentRoomId && e.data.senderId !== myClientId) {
     handleIncomingPacket(e.data);
@@ -105,14 +77,16 @@ function sendPacket(type, payload) {
     type,
     payload
   };
-  if (conn && conn.open) {
-    conn.send(packet);
+  const raw = JSON.stringify(packet);
+  if (mqttClient && isConnected) {
+    const topic = `yzu/escape1988/room/${currentRoomId}`;
+    mqttClient.publish(topic, raw);
   }
   localChannel.postMessage(packet);
 }
 
 // ==========================================
-// 隨機謎題生成器
+// 遊戲初始狀態與謎題生成
 // ==========================================
 function generateRandomPuzzleState() {
   const code = `${Math.floor(Math.random() * 9) + 1} - ${Math.floor(Math.random() * 9) + 1} - ${Math.floor(Math.random() * 9) + 1}`;
@@ -146,7 +120,7 @@ function generateRandomPuzzleState() {
     ghostState: "safe",
     caughtPlayer: "",
     messages: [
-      { sender: "系統", text: "歡迎來到舊音樂教室！請依照上方任務指引與另一時空合作逃脫！", sys: true }
+      { sender: "系統", text: "歡迎來到舊音樂教室！輸入相同房號即可與另一時空聊天。", sys: true }
     ]
   };
 }
@@ -154,11 +128,11 @@ function generateRandomPuzzleState() {
 let currentState = generateRandomPuzzleState();
 let myName = "";
 let myEra = "1988";
-let currentRoomId = "YZU1988";
+let currentRoomId = "";
 let randomGhostInterval = null;
 
 // ==========================================
-// 恐怖遊戲音效引擎（含憋氣吸氣/吐氣聲、沉悶心跳聲）
+// 音效引擎
 // ==========================================
 let audioCtx = null;
 let heartbeatTimer = null;
@@ -321,9 +295,9 @@ function playTone(freq, duration) {
 }
 
 // ==========================================
-// 房間加入與雙向同步邏輯
+// 房間加入與雙向封包接收
 // ==========================================
-window.joinGame = function (era) {
+function joinGame(era) {
   const nameInput = document.getElementById("player-name").value.trim();
   myName = nameInput || (era === "1988" ? "過去線學生" : "廢墟探險者");
   myEra = era;
@@ -353,28 +327,32 @@ window.joinGame = function (era) {
   document.getElementById("player-display").textContent = `玩家：${myName}`;
 
   applyState(currentState);
-  setupPeerConnection(currentRoomId, myEra);
-
-  pushChat("系統", `${myName} 進入了【${myEra} 時空】`, true);
+  subscribeRoomTopic(currentRoomId);
   startRandomGhostScheduler();
-};
+}
 
 function handleIncomingPacket(packet) {
-  if (packet.type === "STATE_PATCH") {
-    currentState = { ...currentState, ...packet.payload };
-    applyState(currentState);
+  if (packet.type === "PLAYER_JOINED") {
+    const joinText = `🔗 ${packet.payload.name}（${packet.payload.era} 時空）加入了房間！`;
+    currentState.messages = [...(currentState.messages || []), { sender: "系統", text: joinText, sys: true }].slice(-45);
+    renderChat();
+    // 收到新玩家進房時，把自己的聊天紀錄與狀態同步給他
+    sendPacket("FULL_SYNC", currentState);
   } else if (packet.type === "CHAT_MSG") {
     currentState.messages = [...(currentState.messages || []), packet.payload].slice(-45);
     renderChat();
+    playTone(880, 0.08); // 收到新訊息時發出輕微提示音
   } else if (packet.type === "REQUEST_SYNC") {
     sendPacket("FULL_SYNC", currentState);
   } else if (packet.type === "FULL_SYNC") {
     currentState = { ...currentState, ...packet.payload };
     applyState(currentState);
+  } else if (packet.type === "STATE_PATCH") {
+    currentState = { ...currentState, ...packet.payload };
+    applyState(currentState);
   } else if (packet.type === "PIANO_NOTE") {
     playTone(packet.payload.freq, 0.4);
   } else if (packet.type === "KNOCK_SOUND") {
-    // 另一時空敲門時，自己這邊也同步聽到敲門聲！
     playKnockSound();
   }
 }
@@ -392,13 +370,13 @@ function pushChat(sender, text, sys = false) {
   sendPacket("CHAT_MSG", msgObj);
 }
 
-window.resetRoom = function () {
+function resetRoom() {
   const fresh = generateRandomPuzzleState();
   fresh.messages = [{ sender: "系統", text: `${myName} 重新隨機生成了一局全新謎題！`, sys: true }];
   currentState = fresh;
   applyState(currentState);
   sendPacket("FULL_SYNC", currentState);
-};
+}
 
 // ==========================================
 // 畫面更新
@@ -468,7 +446,6 @@ function applyState(state) {
     rescueBanner.classList.add("hidden");
   }
 
-  // 自動刷新開啟中的彈窗
   const modalTitle = document.getElementById("modal-title");
   const modalBackdrop = document.getElementById("modal-backdrop");
   if (!modalBackdrop.classList.contains("hidden")) {
@@ -532,7 +509,7 @@ function renderChat() {
 // ==========================================
 // 5 大跨時空機關互動邏輯
 // ==========================================
-window.interactDoor = function () {
+function interactDoor() {
   if (currentState.escaped) return;
   if (currentState.doorUnlocked) {
     const th = String(currentState.targetHour).padStart(2, "0");
@@ -559,25 +536,25 @@ window.interactDoor = function () {
         : `<button onclick="closeModal()">關閉</button>`
     );
   }
-};
+}
 
-window.knockDoor2026 = function () {
+function knockDoor2026() {
   playKnockSound();
   sendPacket("KNOCK_SOUND", {});
   const next = Math.min(3, currentState.knockCount2026 + 1);
   syncState({ knockCount2026: next });
   pushChat("系統", `${myName} 在 2026 敲擊了門板 (${next}/3)`, true);
   interactDoor();
-};
+}
 
-window.unlockDoor1988 = function () {
+function unlockDoor1988() {
   playSolveChime();
   syncState({ doorUnlocked: true });
   pushChat("系統", "1988 與 2026 完成了跨時空敲門暗號！第一道鎖已解開。", true);
   closeModal();
-};
+}
 
-window.interactBoard = function () {
+function interactBoard() {
   if (myEra === "2026") {
     if (!currentState.boardCleaned) {
       showModal(
@@ -602,16 +579,16 @@ window.interactBoard = function () {
       );
     }
   }
-};
+}
 
-window.cleanBoard = function () {
+function cleanBoard() {
   playSolveChime();
   syncState({ boardCleaned: true });
   pushChat("系統", `${myName} 擦乾淨了投影布幕，1988 時空的投影密碼變清晰了！`, true);
   closeModal();
-};
+}
 
-window.interactLocker = function () {
+function interactLocker() {
   if (!currentState.lockerUnlocked) {
     showModal(
       "🗄️ 13 號時空置物櫃（密碼鎖）",
@@ -633,9 +610,9 @@ window.interactLocker = function () {
   } else {
     showModal("🗄️ 13 號時空置物櫃", "<p>櫃子裡的鑰匙已經拿出來了。</p>");
   }
-};
+}
 
-window.checkLockerPwd = function () {
+function checkLockerPwd() {
   const input = document.getElementById("locker-pwd-input").value.replace(/[^0-9]/g, "");
   const cleanTarget = currentState.lockerCode.replace(/[^0-9]/g, "");
   if (input === cleanTarget) {
@@ -647,9 +624,9 @@ window.checkLockerPwd = function () {
     playRadioStatic(0.25, 0.25);
     alert("密碼錯誤！請再確認黑板投影布幕上的三個數字。");
   }
-};
+}
 
-window.takeLockerItem = function () {
+function takeLockerItem() {
   const item = currentState.lockerItem;
   if (!item) return;
   playTone(587.33, 0.25);
@@ -657,13 +634,13 @@ window.takeLockerItem = function () {
   syncState({ lockerItem: "", inventory: newInv });
   pushChat("系統", `${myName} 從 13 號置物櫃拿出了【${item}】！`, true);
   closeModal();
-};
+}
 
-window.inspectItem = function (itemName) {
+function inspectItem(itemName) {
   showModal(`🎒 道具檢視：${itemName}`, "<p>一把刻著音樂社團徽章的黃銅鑰匙，可以用來打開教室裡的<b>直立式鋼琴</b>琴蓋。</p>");
-};
+}
 
-window.openPianoModal = function () {
+function openPianoModal() {
   const inv = currentState.inventory || [];
   if (!currentState.pianoUnlocked) {
     const hasKey = inv.includes("生鏽鋼琴鑰匙");
@@ -706,16 +683,16 @@ window.openPianoModal = function () {
        </div>`
     );
   }
-};
+}
 
-window.unlockPiano = function () {
+function unlockPiano() {
   playKnockSound();
   syncState({ pianoUnlocked: true });
   pushChat("系統", `${myName} 用鑰匙打開了鋼琴琴蓋！`, true);
   openPianoModal();
-};
+}
 
-window.pressPianoKey = function (note, freq) {
+function pressPianoKey(note, freq) {
   playTone(freq, 0.4);
   sendPacket("PIANO_NOTE", { note, freq });
 
@@ -742,9 +719,9 @@ window.pressPianoKey = function (note, freq) {
 
   syncState({ pianoInput: seq });
   openPianoModal();
-};
+}
 
-window.openClockModal = function () {
+function openClockModal() {
   if (!currentState.pianoSolved) {
     showModal("🕰️ 牆上的機械校鐘", "<p>校鐘的齒輪目前完全卡死，似乎需要解開鋼琴旋律才會啟動。</p>");
     return;
@@ -767,9 +744,9 @@ window.openClockModal = function () {
      <p><small>※ 1988 過去線負責調整「時針」，2026 現代線負責調整「分針」。</small></p>`,
     `${controlBtn}<button onclick="closeModal()">關閉</button>`
   );
-};
+}
 
-window.adjustClock = function (type) {
+function adjustClock(type) {
   playKnockSound();
   let h = currentState.clockHour;
   let m = currentState.clockMinute;
@@ -788,10 +765,10 @@ window.adjustClock = function (type) {
     playSolveChime();
     closeModal();
   }
-};
+}
 
 // ==========================================
-// 怨靈隨機出現 ＋ 出現前 3 秒全螢幕預警 ＋ 憋氣音效系統
+// 怨靈隨機出現 ＋ 出現前 3 秒全螢幕預警 ＋ 憋氣音效
 // ==========================================
 function startRandomGhostScheduler() {
   if (randomGhostInterval) clearInterval(randomGhostInterval);
@@ -806,7 +783,7 @@ function startRandomGhostScheduler() {
   }, 32000);
 }
 
-window.triggerGhostEvent = function () {
+function triggerGhostEvent() {
   if (currentState.ghostState !== "safe") return;
   playRadioStatic(0.45, 0.3);
   pushChat("系統", "👣 警告！走廊傳來沉重腳步聲，3 秒後怨靈將抵達門外！", true);
@@ -819,7 +796,7 @@ window.triggerGhostEvent = function () {
       pushChat("系統", "腳步聲漸漸遠去了……暫時安全。", true);
     }, 4000);
   }, 3000);
-};
+}
 
 let lastGhostState = "safe";
 let warningCountdownTimer = null;
@@ -866,19 +843,19 @@ function updateGhostVisuals(state) {
   }
 }
 
-window.startBreath = function () {
+function startBreath() {
   if (isHoldingBreath) return;
   isHoldingBreath = true;
   document.body.classList.add("holding-breath");
   playBreathSound(true);
-};
+}
 
-window.stopBreath = function () {
+function stopBreath() {
   if (!isHoldingBreath) return;
   isHoldingBreath = false;
   document.body.classList.remove("holding-breath");
   playBreathSound(false);
-};
+}
 
 window.addEventListener("keydown", (e) => {
   if (document.activeElement.tagName === "INPUT") return;
@@ -925,27 +902,27 @@ function handlePlayerCaught(reason) {
   }, 6000);
 }
 
-window.rescueTeammate = function () {
+function rescueTeammate() {
   playKnockSound();
   syncState({ caughtPlayer: "" });
   pushChat("系統", `🔨 ${myName} 敲擊鐵櫃引開了怨靈，成功救出隊友！`, true);
-};
+}
 
 // ==========================================
 // 聊天室、手電筒游標與彈窗工具
 // ==========================================
-window.handleChatSubmit = function (e) {
+function handleChatSubmit(e) {
   e.preventDefault();
   const input = document.getElementById("chat-input");
   const text = input.value.trim();
   if (!text) return;
   pushChat(`[${myEra}] ${myName}`, text, false);
   input.value = "";
-};
+}
 
-window.sendQuickChat = function (text) {
+function sendQuickChat(text) {
   pushChat(`[${myEra}] ${myName}`, text, false);
-};
+}
 
 document.getElementById("scene-container").addEventListener("mousemove", (e) => {
   const rect = e.currentTarget.getBoundingClientRect();
@@ -963,6 +940,6 @@ function showModal(title, bodyHtml, actionsHtml = `<button onclick="closeModal()
   document.getElementById("modal-backdrop").classList.remove("hidden");
 }
 
-window.closeModal = function () {
+function closeModal() {
   document.getElementById("modal-backdrop").classList.add("hidden");
-};
+}
