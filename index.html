@@ -7,10 +7,20 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 老舊電視掃描線與恐怖暗角濾鏡 -->
+  <!-- 老舊電視掃描線與暗角 -->
   <div class="crt-overlay"></div>
+
+  <!-- 怨靈出現前 3 秒全螢幕預警畫面 -->
+  <div id="ghost-warning-overlay" class="hidden">
+    <div class="warning-box">
+      <div class="warning-icon">👣⚠️</div>
+      <h2 id="warning-title">走廊傳來異常腳步聲……</h2>
+      <p id="warning-countdown">3 秒後怨靈將經過門外，準備長按【空白鍵 Space】憋氣！</p>
+    </div>
+  </div>
+
+  <!-- 被鬼抓到時的螢幕雜訊干擾 -->
   <div id="jumpscare-overlay" class="hidden">
-    <div class="static-noise"></div>
     <div class="caught-text">你發出聲音了……它就在身後。</div>
     <p id="caught-subtext">視線受干擾 6 秒，或等待隊友敲擊鐵櫃救援！</p>
   </div>
@@ -18,9 +28,9 @@
   <!-- 1. 登入大廳畫面 -->
   <div id="lobby-screen" class="screen active">
     <div class="lobby-card">
-      <div class="tag">元智資傳期末專題｜多人即時互動密室逃脫</div>
+      <div class="tag">元智資傳期末專題｜跨時空多人即時互動密室逃脫</div>
       <h1>1988 舊校舍檔案：雙生時空</h1>
-      <p class="subtitle">午夜十二點的舊音樂教室，過去與廢墟在此重疊……</p>
+      <p class="subtitle">午夜的舊音樂教室，每次踏入都會重組不同的時空謎題……</p>
 
       <div class="form-group">
         <label>你的玩家代號</label>
@@ -28,21 +38,21 @@
       </div>
 
       <div class="form-group">
-        <label>房間代碼（輸入相同代碼即可連線）</label>
+        <label>房間代碼（輸入相同英文/數字代碼即可連線）</label>
         <input type="text" id="room-id" value="YZU1988" maxlength="12" />
       </div>
 
       <div class="role-select">
         <button class="btn-role role-1988" onclick="joinGame('1988')">
-          <span class="era">【過去線】1988 記憶時空</span>
-          <small>暖黃底片視角｜可操作完好鋼琴、幻燈機、調整時針</small>
+          <span class="era">🕰️ 【過去線】1988 記憶時空</span>
+          <small>復古暖黃底片風格｜負責回敲門栓、彈奏完好鋼琴、撥動【時針】</small>
         </button>
         <button class="btn-role role-2026" onclick="joinGame('2026')">
-          <span class="era">【現代線】2026 廢墟時空</span>
-          <small>冷藍手電筒視角｜可擦拭髒污、探測鬼火手印、調整分針</small>
+          <span class="era">🔦 【現代線】2026 廢墟時空</span>
+          <small>冷藍數位相機＋手電筒風格｜負責敲門、擦拭黑板、撥動【分針】</small>
         </button>
       </div>
-      <div id="sync-mode-badge" class="mode-badge">偵測連線模式中...</div>
+      <div id="sync-mode-badge" class="mode-badge">🟡 正在初始化雲端連線...</div>
     </div>
   </div>
 
@@ -56,66 +66,84 @@
         <span id="player-display">玩家：--</span>
       </div>
       <div class="status-center">
-        <span id="ghost-status" class="safe">走廊狀態：安靜（按 G 鍵可測試怨靈靠近）</span>
+        <span id="ghost-status" class="safe">走廊狀態：安靜（怨靈將隨機巡邏）</span>
       </div>
       <div class="status-right">
-        <button class="btn-small" onclick="triggerGhostEvent()">👻 測試怨靈巡邏 (G)</button>
-        <button class="btn-small danger" onclick="resetRoom()">重置關卡</button>
+        <button class="btn-small" onclick="triggerGhostEvent()" title="簡報Demo用立即觸發">👻 立即召喚怨靈</button>
+        <button class="btn-small danger" onclick="resetRoom()">🔄 重新隨機開局</button>
       </div>
     </header>
+
+    <!-- 步驟任務指引列（解決玩家不知道要幹嘛的問題） -->
+    <div class="quest-bar">
+      <span class="quest-tag">📌 當前目標</span>
+      <span id="quest-text">步驟 1/5：請【2026 現代線】玩家點擊「教室木門」敲門 3 下發出暗號！</span>
+    </div>
 
     <!-- 隊友被抓救援橫幅 -->
     <div id="rescue-banner" class="rescue-banner hidden">
       <span>⚠️ 警告！你的隊友 <strong id="caught-player-name"></strong> 沒憋住氣被怨靈發現了！</span>
-      <button onclick="rescueTeammate()">敲擊鐵櫃吸引注意（救援隊友）</button>
+      <button onclick="rescueTeammate()">🔨 敲擊鐵櫃吸引注意（救援隊友）</button>
     </div>
 
     <!-- 主工作區：左側場景 ＋ 右側聊天室 -->
     <main class="main-layout">
-      <!-- 教室互動場景區 -->
       <div id="scene-container" class="scene-container">
-        <!-- 2026 現代線專屬手電筒遮罩 -->
+        <!-- 2026 現代線專屬：手電筒遮罩 ＋ 數位相機 REC 框線 -->
         <div id="flashlight-mask"></div>
+        <div id="camera-hud-2026" class="camera-hud hidden">
+          <div class="rec-dot">● REC [2026 靈異探測鏡頭]</div>
+          <div class="hud-corner top-left"></div>
+          <div class="hud-corner top-right"></div>
+          <div class="hud-corner bottom-left"></div>
+          <div class="hud-corner bottom-right"></div>
+        </div>
 
-        <!-- 互動熱區 1：大門（關卡 1 敲門暗號） -->
-        <div class="hotspot" style="top: 18%; left: 6%; width: 16%; height: 55%;" onclick="interactDoor()">
+        <!-- 1988 過去線專屬：懷舊膠卷邊框 -->
+        <div id="film-hud-1988" class="film-hud hidden">
+          <div class="film-date">1988. 10. 31  PM 11:58  [舊藝能大樓 3F]</div>
+        </div>
+
+        <!-- 互動熱區 1：大門 -->
+        <div class="hotspot" style="top: 16%; left: 5%; width: 17%; height: 56%;" onclick="interactDoor()">
           <div class="hotspot-label">🚪 教室木門</div>
           <div class="hotspot-sub" id="door-status-text">已上鎖</div>
         </div>
 
-        <!-- 互動熱區 2：黑板／投影幕（關卡 2 擦拭與幻燈片） -->
-        <div class="hotspot" style="top: 16%; left: 28%; width: 42%; height: 34%;" onclick="interactBoard()">
+        <!-- 互動熱區 2：黑板／投影幕 -->
+        <div class="hotspot" style="top: 14%; left: 27%; width: 44%; height: 35%;" onclick="interactBoard()">
           <div class="hotspot-label">📽️ 黑板與投影布幕</div>
           <div id="board-clue-box" class="board-clue blurred">
-            社團密碼：4 - 2 - 7<br /><small>（1988 幻燈片投影內容）</small>
+            置物櫃密碼：<span id="dynamic-locker-code">4 - 2 - 7</span><br />
+            <small>（1988 幻燈片投影內容）</small>
           </div>
           <div class="hotspot-sub" id="board-status-text">布幕佈滿灰塵</div>
         </div>
 
-        <!-- 互動熱區 3：午夜校鐘（關卡 5 終局校準） -->
-        <div class="hotspot" style="top: 8%; left: 76%; width: 18%; height: 24%;" onclick="openClockModal()">
+        <!-- 互動熱區 3：午夜校鐘 -->
+        <div class="hotspot" style="top: 8%; left: 76%; width: 19%; height: 24%;" onclick="openClockModal()">
           <div class="hotspot-label">🕰️ 機械校鐘</div>
           <div class="hotspot-sub" id="clock-display-text">目前：09 : 30</div>
         </div>
 
-        <!-- 互動熱區 4：老舊直立鋼琴（關卡 4 跨時空合奏） -->
-        <div class="hotspot" style="top: 56%; left: 26%; width: 26%; height: 30%;" onclick="openPianoModal()">
+        <!-- 互動熱區 4：老舊直立鋼琴 -->
+        <div class="hotspot" style="top: 55%; left: 26%; width: 27%; height: 30%;" onclick="openPianoModal()">
           <div class="hotspot-label">🎹 直立式鋼琴</div>
           <div class="hotspot-sub" id="piano-status-text">琴蓋緊閉</div>
         </div>
 
-        <!-- 互動熱區 5：13 號時空置物櫃（關卡 3 跨時空傳物） -->
-        <div class="hotspot" style="top: 44%; left: 76%; width: 18%; height: 42%;" onclick="interactLocker()">
+        <!-- 互動熱區 5：13 號時空置物櫃 -->
+        <div class="hotspot" style="top: 42%; left: 76%; width: 19%; height: 43%;" onclick="interactLocker()">
           <div class="hotspot-label">🗄️ 13 號置物櫃</div>
-          <div class="hotspot-sub" id="locker-status-text">空無一物</div>
+          <div class="hotspot-sub" id="locker-status-text">密碼鎖定中</div>
         </div>
 
         <!-- 底部共享道具欄 ＋ 憋氣氧氣條 -->
         <div class="bottom-hud">
           <div class="breath-box">
             <div class="breath-header">
-              <span>肺活量（長按 <b>空白鍵 Space</b> 或按住右側鈕憋氣）</span>
-              <button id="hold-breath-btn" onmousedown="startBreath()" onmouseup="stopBreath()" ontouchstart="startBreath()" ontouchend="stopBreath()">🫁 按住屏息</button>
+              <span>🫁 肺活量（長按 <b>空白鍵 Space</b> 或按住右側鈕屏住呼吸）</span>
+              <button id="hold-breath-btn" onmousedown="startBreath()" onmouseup="stopBreath()" onmouseleave="stopBreath()" ontouchstart="startBreath()" ontouchend="stopBreath()">按住屏息</button>
             </div>
             <div class="oxygen-track">
               <div id="oxygen-bar"></div>
@@ -123,7 +151,7 @@
           </div>
 
           <div class="inventory-bar">
-            <span class="inv-title">共享道具欄：</span>
+            <span class="inv-title">🎒 共享道具欄：</span>
             <div id="inventory-list" class="inv-items">
               <span class="empty-inv">尚未取得道具</span>
             </div>
@@ -131,24 +159,24 @@
         </div>
       </div>
 
-      <!-- 右側即時聊天室與線索紀錄 -->
+      <!-- 右側即時聊天室 -->
       <aside class="chat-panel">
-        <div class="chat-header">📻 跨時空無線電（即時通訊）</div>
+        <div class="chat-header">📻 跨時空無線電（雙向即時通訊）</div>
         <div id="chat-messages" class="chat-messages"></div>
         <div class="quick-phrases">
-          <button onclick="sendQuickChat('我這邊找到線索了！')">找到線索！</button>
-          <button onclick="sendQuickChat('快來幫我一起操作！')">需要配合！</button>
-          <button onclick="sendQuickChat('噓！有腳步聲，快憋氣！')">快憋氣！</button>
+          <button onclick="sendQuickChat('我這邊解開了，換你操作！')">換你操作！</button>
+          <button onclick="sendQuickChat('快報密碼／音符給我！')">報線索給我！</button>
+          <button onclick="sendQuickChat('噓！怨靈來了，快憋氣！')">快憋氣！</button>
         </div>
         <form class="chat-input-box" onsubmit="handleChatSubmit(event)">
-          <input type="text" id="chat-input" placeholder="輸入訊息給另一時空..." autocomplete="off" />
+          <input type="text" id="chat-input" placeholder="輸入訊息傳給另一時空..." autocomplete="off" />
           <button type="submit">傳送</button>
         </form>
       </aside>
     </main>
   </div>
 
-  <!-- 彈跳互動視窗（提示卡 / 鋼琴鍵盤 / 校鐘調整 / 通關） -->
+  <!-- 彈跳互動視窗 -->
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <div class="modal-box">
       <h3 id="modal-title">線索提示</h3>
@@ -159,7 +187,6 @@
     </div>
   </div>
 
-  <!-- 引入 Firebase SDK (Modular v10 CDN) -->
   <script type="module" src="app.js"></script>
 </body>
 </html>

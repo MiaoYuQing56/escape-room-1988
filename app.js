@@ -1,80 +1,129 @@
-import mqtt from "https://esm.sh/mqtt@5.10.1";
-
 // ==========================================
-// 穩定公開即時同步引擎（MQTT over WebSocket，支援雙伺服器自動備援）
+// 免註冊穩定雙向即時連線引擎（WebSocket Relay + 本機分頁同步）
 // ==========================================
-const brokers = [
-  "wss://broker.emqx.io:8084/mqtt",
-  "wss://broker.hivemq.com:8884/mqtt"
-];
-let brokerIndex = 0;
-
-const client = mqtt.connect(brokers[brokerIndex], {
-  clientId: "yzu1988_" + Math.random().toString(16).substring(2, 10),
-  clean: true,
-  reconnectPeriod: 2000,
-  connectTimeout: 5000
-});
-
-let roomTopic = "";
-let isConnected = false;
-const localChannel = new BroadcastChannel("escape_1988_mqtt_sync");
+let ws = null;
+let isWsReady = false;
+const localChannel = new BroadcastChannel("escape_1988_v3_sync");
+const myClientId = Math.random().toString(36).substring(2, 10);
 
 const modeBadge = document.getElementById("sync-mode-badge");
-if (modeBadge) {
-  modeBadge.textContent = "🟡 正在連線至雲端即時伺服器...";
+
+function connectWebSocket() {
+  // 使用免費免註冊公開廣播中繼伺服器
+  ws = new WebSocket("wss://ws.ifelse.io");
+
+  ws.onopen = () => {
+    isWsReady = true;
+    if (modeBadge) {
+      modeBadge.textContent = "🟢 雲端即時連線已就緒（免註冊、跨裝置秒傳互通）";
+      modeBadge.style.color = "#86efac";
+    }
+    if (currentRoomId && myName) {
+      sendPacket("REQUEST_SYNC", {});
+    }
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      // 過濾非本遊戲或不同房號的封包
+      if (data.app !== "YZU_ESCAPE_1988" || data.roomId !== currentRoomId) return;
+      if (data.senderId === myClientId) return;
+
+      handleIncomingPacket(data);
+    } catch (e) {
+      // 忽略伺服器歡迎文字訊息
+    }
+  };
+
+  ws.onclose = () => {
+    isWsReady = false;
+    if (modeBadge) {
+      modeBadge.textContent = "🟡 連線中斷，正在自動重連...";
+      modeBadge.style.color = "#fde047";
+    }
+    setTimeout(connectWebSocket, 2000);
+  };
 }
 
-client.on("connect", () => {
-  isConnected = true;
-  if (modeBadge) {
-    modeBadge.textContent = "🟢 雲端即時伺服器已連線（跨裝置秒傳就緒）";
-    modeBadge.style.color = "#86efac";
-  }
-  if (roomTopic) {
-    client.subscribe(roomTopic);
-    publishEvent("REQUEST_SYNC", {});
-  }
-});
+connectWebSocket();
 
-client.on("error", () => {
-  isConnected = false;
-  if (modeBadge) {
-    modeBadge.textContent = "🔴 連線不穩，正在切換備援伺服器...";
-    modeBadge.style.color = "#fca5a5";
+// 同瀏覽器分頁同步備援
+localChannel.onmessage = (e) => {
+  if (e.data.roomId === currentRoomId && e.data.senderId !== myClientId) {
+    handleIncomingPacket(e.data);
   }
-});
-
-// ==========================================
-// 遊戲狀態定義
-// ==========================================
-const defaultState = {
-  doorUnlocked: false,
-  knockCount2026: 0,
-  boardCleaned: false,
-  lockerItem: "生鏽鋼琴鑰匙",
-  inventory: [],
-  pianoUnlocked: false,
-  pianoSolved: false,
-  pianoInput: [],
-  clockHour: 9,
-  clockMinute: 30,
-  escaped: false,
-  ghostState: "safe",
-  caughtPlayer: "",
-  messages: [
-    { sender: "系統", text: "歡迎來到舊音樂教室。請點擊場景物品尋找線索，並與另一時空的隊友合作逃脫！", sys: true }
-  ]
 };
 
-let currentState = structuredClone(defaultState);
+function sendPacket(type, payload) {
+  const packet = {
+    app: "YZU_ESCAPE_1988",
+    roomId: currentRoomId,
+    senderId: myClientId,
+    type,
+    payload
+  };
+  const raw = JSON.stringify(packet);
+  if (ws && isWsReady && ws.readyState === WebSocket.OPEN) {
+    ws.send(raw);
+  }
+  localChannel.postMessage(packet);
+}
+
+// ==========================================
+// 隨機謎題生成器（每次開局密碼、音符、目標時間都不同！）
+// ==========================================
+function generateRandomPuzzleState() {
+  // 1. 隨機 3 碼置物櫃密碼 (例如 3 - 8 - 5)
+  const code = `${Math.floor(Math.random() * 9) + 1} - ${Math.floor(Math.random() * 9) + 1} - ${Math.floor(Math.random() * 9) + 1}`;
+
+  // 2. 隨機 4 個鋼琴旋律音符
+  const notesPool = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si"];
+  const shuffled = [...notesPool].sort(() => Math.random() - 0.5);
+  const pianoTarget = shuffled.slice(0, 4);
+
+  // 3. 隨機目標時間 (小時 1~12，分鐘 00 / 15 / 30 / 45)
+  const targetHour = Math.floor(Math.random() * 12) + 1;
+  const minsPool = [0, 15, 30, 45];
+  const targetMinute = minsPool[Math.floor(Math.random() * minsPool.length)];
+
+  // 初始時鐘故意錯開
+  const startHour = targetHour === 12 ? 3 : targetHour + 1;
+  const startMinute = (targetMinute + 30) % 60;
+
+  return {
+    lockerCode: code,
+    lockerUnlocked: false,
+    pianoTarget: pianoTarget,
+    targetHour: targetHour,
+    targetMinute: targetMinute,
+    doorUnlocked: false,
+    knockCount2026: 0,
+    boardCleaned: false,
+    lockerItem: "生鏽鋼琴鑰匙",
+    inventory: [],
+    pianoUnlocked: false,
+    pianoSolved: false,
+    pianoInput: [],
+    clockHour: startHour,
+    clockMinute: startMinute,
+    escaped: false,
+    ghostState: "safe",
+    caughtPlayer: "",
+    messages: [
+      { sender: "系統", text: "歡迎來到舊音樂教室！本局已隨機生成全新密碼、樂譜與校鐘時間，請依照上方任務指引合作逃脫！", sys: true }
+    ]
+  };
+}
+
+let currentState = generateRandomPuzzleState();
 let myName = "";
 let myEra = "1988";
 let currentRoomId = "YZU1988";
-const myClientId = Math.random().toString(36).substring(2, 10);
+let randomGhostInterval = null;
 
 // ==========================================
-// 恐怖遊戲音效引擎（Web Audio API）
+// 恐怖遊戲音效引擎（含憋氣吸氣/吐氣聲、沉悶心跳聲）
 // ==========================================
 let audioCtx = null;
 let heartbeatTimer = null;
@@ -103,8 +152,8 @@ function startAmbientHorror() {
     osc.frequency.value = freq;
     const filter = audioCtx.createBiquadFilter();
     filter.type = "lowpass";
-    filter.frequency.value = 180;
-    gain.gain.value = 0.045;
+    filter.frequency.value = 175;
+    gain.gain.value = 0.04;
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(audioCtx.destination);
@@ -112,18 +161,54 @@ function startAmbientHorror() {
   });
 }
 
-function playHeartbeat(volume = 0.9) {
+// 新增：憋氣深吸氣 / 放開吐氣氣流音效
+function playBreathSound(isInhale = true) {
+  initAudio();
+  const duration = isInhale ? 0.45 : 0.6;
+  const bufferSize = audioCtx.sampleRate * duration;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = "bandpass";
+  // 吸氣頻率往上拉、吐氣頻率往下沉
+  filter.frequency.setValueAtTime(isInhale ? 400 : 750, audioCtx.currentTime);
+  filter.frequency.linearRampToValueAtTime(isInhale ? 850 : 300, audioCtx.currentTime + duration);
+  filter.Q.value = 1.8;
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.01, audioCtx.currentTime);
+  gain.gain.linearRampToValueAtTime(0.32, audioCtx.currentTime + duration * 0.35);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioCtx.destination);
+  noise.start();
+}
+
+function playHeartbeat(volume = 0.9, muffled = false) {
   initAudio();
   const now = audioCtx.currentTime;
   [0, 0.2].forEach((offset, idx) => {
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(idx === 0 ? 135 : 105, now + offset);
-    osc.frequency.exponentialRampToValueAtTime(45, now + offset + 0.16);
+    // 憋氣時改用 sine 波模擬胸腔沉悶心跳
+    osc.type = muffled ? "sine" : "triangle";
+    const startFreq = muffled ? (idx === 0 ? 95 : 78) : (idx === 0 ? 135 : 105);
+    osc.frequency.setValueAtTime(startFreq, now + offset);
+    osc.frequency.exponentialRampToValueAtTime(42, now + offset + 0.16);
+
     gain.gain.setValueAtTime(0.01, now + offset);
     gain.gain.exponentialRampToValueAtTime(volume, now + offset + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
+
     osc.connect(gain);
     gain.connect(audioCtx.destination);
     osc.start(now + offset);
@@ -208,14 +293,13 @@ function playTone(freq, duration) {
 }
 
 // ==========================================
-// 房間連線與事件廣播引擎
+// 房間加入與封包同步處理
 // ==========================================
 window.joinGame = function (era) {
   const nameInput = document.getElementById("player-name").value.trim();
   myName = nameInput || (era === "1988" ? "過去線學生" : "廢墟探險者");
   myEra = era;
   currentRoomId = (document.getElementById("room-id").value.trim() || "YZU1988").toUpperCase();
-  roomTopic = `yzu_escape_room_1988/${currentRoomId}`;
 
   initAudio();
 
@@ -224,105 +308,87 @@ window.joinGame = function (era) {
 
   const scene = document.getElementById("scene-container");
   const badge = document.getElementById("era-badge");
+
+  // 套用 1988 與 2026 各自專屬的時代風格
   if (myEra === "1988") {
     scene.classList.add("scene-1988");
-    badge.textContent = "🕰️ 1988 過去線";
+    document.getElementById("film-hud-1988").classList.remove("hidden");
+    badge.textContent = "🕰️ 1988 過去線（底片視角）";
     badge.classList.add("era-1988");
   } else {
     scene.classList.add("scene-2026");
-    badge.textContent = "🔦 2026 廢墟線";
+    document.getElementById("camera-hud-2026").classList.remove("hidden");
+    badge.textContent = "🔦 2026 廢墟線（探測鏡頭）";
     badge.classList.add("era-2026");
   }
+
   document.getElementById("room-display").textContent = `房號：${currentRoomId}`;
   document.getElementById("player-display").textContent = `玩家：${myName}`;
 
-  if (isConnected) {
-    client.subscribe(roomTopic);
-    publishEvent("REQUEST_SYNC", {});
-  }
+  applyState(currentState);
 
+  // 向房間內其他玩家請求同步最新狀態（確保兩人謎題與聊天紀錄完全一致）
+  sendPacket("REQUEST_SYNC", {});
   pushChat("系統", `${myName} 進入了【${myEra} 時空】`, true);
+
+  // 啟動怨靈隨機巡邏排程（每 28~42 秒隨機出現一次）
+  startRandomGhostScheduler();
 };
 
-// 接收遠端 MQTT 訊息
-client.on("message", (topic, messageBuffer) => {
-  if (topic !== roomTopic) return;
-  try {
-    const packet = JSON.parse(messageBuffer.toString());
-    if (packet.senderId === myClientId) return;
-
-    if (packet.type === "STATE_PATCH") {
-      currentState = { ...currentState, ...packet.payload };
-      applyState(currentState);
-    } else if (packet.type === "CHAT_MSG") {
-      currentState.messages = [...(currentState.messages || []), packet.payload].slice(-40);
-      applyState(currentState);
-    } else if (packet.type === "REQUEST_SYNC") {
-      publishEvent("FULL_SYNC", currentState);
-    } else if (packet.type === "FULL_SYNC") {
-      currentState = { ...defaultState, ...packet.payload };
-      applyState(currentState);
-    } else if (packet.type === "PIANO_NOTE") {
-      playTone(packet.payload.freq, 0.4);
-    }
-  } catch (e) {
-    console.warn("封包解析失敗", e);
-  }
-});
-
-// 同瀏覽器分頁備援
-localChannel.onmessage = (e) => {
-  if (e.data.roomId === currentRoomId) {
-    if (e.data.pianoFreq) {
-      playTone(e.data.pianoFreq, 0.4);
-    }
-    if (e.data.state) {
-      currentState = { ...defaultState, ...e.data.state };
-      applyState(currentState);
-    }
-  }
-};
-
-function publishEvent(type, payload) {
-  const packet = JSON.stringify({ senderId: myClientId, type, payload });
-  if (isConnected && roomTopic) {
-    client.publish(roomTopic, packet);
+function handleIncomingPacket(packet) {
+  if (packet.type === "STATE_PATCH") {
+    currentState = { ...currentState, ...packet.payload };
+    applyState(currentState);
+  } else if (packet.type === "CHAT_MSG") {
+    currentState.messages = [...(currentState.messages || []), packet.payload].slice(-45);
+    renderChat();
+  } else if (packet.type === "REQUEST_SYNC") {
+    // 有人剛進房，把自己的完整房間進度（包含隨機產生的密碼與音符）同步給對方
+    sendPacket("FULL_SYNC", currentState);
+  } else if (packet.type === "FULL_SYNC") {
+    currentState = { ...currentState, ...packet.payload };
+    applyState(currentState);
+  } else if (packet.type === "PIANO_NOTE") {
+    playTone(packet.payload.freq, 0.4);
   }
 }
 
 function syncState(patch) {
   currentState = { ...currentState, ...patch };
   applyState(currentState);
-  publishEvent("STATE_PATCH", patch);
-  localChannel.postMessage({ roomId: currentRoomId, state: currentState });
+  sendPacket("STATE_PATCH", patch);
 }
 
 function pushChat(sender, text, sys = false) {
   const msgObj = { sender, text, sys };
-  currentState.messages = [...(currentState.messages || []), msgObj].slice(-40);
-  applyState(currentState);
-  publishEvent("CHAT_MSG", msgObj);
-  localChannel.postMessage({ roomId: currentRoomId, state: currentState });
+  currentState.messages = [...(currentState.messages || []), msgObj].slice(-45);
+  renderChat();
+  sendPacket("CHAT_MSG", msgObj);
 }
 
 window.resetRoom = function () {
-  const fresh = structuredClone(defaultState);
-  fresh.messages = [{ sender: "系統", text: `${myName} 重置了關卡進度！`, sys: true }];
+  const fresh = generateRandomPuzzleState();
+  fresh.messages = [{ sender: "系統", text: `${myName} 重新隨機生成了一局全新謎題！`, sys: true }];
   currentState = fresh;
   applyState(currentState);
-  publishEvent("FULL_SYNC", currentState);
+  sendPacket("FULL_SYNC", currentState);
 };
 
 // ==========================================
-// 根據同步狀態更新前端畫面
+// 畫面更新與步驟任務指引更新
 // ==========================================
 function applyState(state) {
-  currentState = { ...defaultState, ...state };
+  currentState = state;
 
+  // 更新黑板上的隨機密碼顯示
+  document.getElementById("dynamic-locker-code").textContent = currentState.lockerCode;
+
+  // 1. 大門
   document.getElementById("door-status-text").textContent = currentState.doorUnlocked
     ? "門栓已解開（需校鐘歸零才可推開）"
     : `已上鎖（2026側已敲擊 ${currentState.knockCount2026}/3 次）`;
 
+  // 2. 黑板與投影幕
   const clueBox = document.getElementById("board-clue-box");
   const boardSub = document.getElementById("board-status-text");
   if (currentState.boardCleaned) {
@@ -333,20 +399,26 @@ function applyState(state) {
     boardSub.textContent = "布幕佈滿厚重灰塵（需 2026 側擦拭）";
   }
 
-  document.getElementById("locker-status-text").textContent = currentState.lockerItem
-    ? `內有物品：【${currentState.lockerItem}】`
-    : "櫃內目前是空的";
+  // 3. 13號置物櫃
+  document.getElementById("locker-status-text").textContent = !currentState.lockerUnlocked
+    ? "密碼鎖定中（需輸入3碼密碼）"
+    : currentState.lockerItem
+    ? `已解鎖｜內有：【${currentState.lockerItem}】`
+    : "已解鎖｜櫃內目前是空的";
 
+  // 4. 鋼琴
   document.getElementById("piano-status-text").textContent = currentState.pianoSolved
-    ? "已彈出正確旋律！校鐘開始啟動"
+    ? "已彈出正確旋律！校鐘已啟動"
     : currentState.pianoUnlocked
     ? "琴蓋已開啟（可彈奏）"
     : "琴蓋上鎖中";
 
+  // 5. 機械校鐘
   const hh = String(currentState.clockHour).padStart(2, "0");
   const mm = String(currentState.clockMinute).padStart(2, "0");
   document.getElementById("clock-display-text").textContent = `目前：${hh} : ${mm}`;
 
+  // 6. 共享道具欄
   const invList = document.getElementById("inventory-list");
   const items = currentState.inventory || [];
   if (items.length === 0) {
@@ -357,19 +429,14 @@ function applyState(state) {
       .join("");
   }
 
-  const chatBox = document.getElementById("chat-messages");
-  const msgs = currentState.messages || [];
-  chatBox.innerHTML = msgs
-    .map((m) =>
-      m.sys
-        ? `<div class="msg-item sys">${m.text}</div>`
-        : `<div class="msg-item"><strong>${m.sender}：</strong>${m.text}</div>`
-    )
-    .join("");
-  chatBox.scrollTop = chatBox.scrollHeight;
+  // 7. 自動更新上方「步驟任務指引」
+  updateQuestGuide();
 
+  // 8. 聊天室與怨靈狀態
+  renderChat();
   updateGhostVisuals(currentState.ghostState);
 
+  // 9. 隊友救援
   const rescueBanner = document.getElementById("rescue-banner");
   const jumpscare = document.getElementById("jumpscare-overlay");
   if (currentState.caughtPlayer) {
@@ -386,24 +453,60 @@ function applyState(state) {
     rescueBanner.classList.add("hidden");
   }
 
+  // 10. 若玩家正開著鋼琴視窗，即時同步進度
   const modalTitle = document.getElementById("modal-title");
   const modalBackdrop = document.getElementById("modal-backdrop");
   if (!modalBackdrop.classList.contains("hidden") && modalTitle.textContent.includes("鋼琴")) {
-    if (currentState.pianoSolved) {
-      closeModal();
-    } else {
-      openPianoModal();
-    }
+    if (currentState.pianoSolved) closeModal();
+    else openPianoModal();
   }
 
+  // 11. 通關彈窗
   if (currentState.escaped) {
     showModal(
       "🌅 黎明到來：成功逃出舊校舍！",
-      `<p>1988 與 2026 的時空裂縫已成功閉合，教室大門緩緩打開，清晨的陽光灑進走廊。</p>
-       <p style="margin-top:10px; color:#fde047;">恭喜你們完成了跨時空多人協作挑戰！</p>`,
-      `<button class="primary" onclick="resetRoom(); closeModal();">再玩一次</button>`
+      `<p>1988 與 2026 的時空裂縫已成功閉合，教室大門緩緩打開！</p>
+       <p style="margin-top:10px; color:#fde047;">你們成功破解了本局隨機生成的謎題！</p>`,
+      `<button class="primary" onclick="resetRoom(); closeModal();">開啟下一局隨機挑戰</button>`
     );
   }
+}
+
+function updateQuestGuide() {
+  const qEl = document.getElementById("quest-text");
+  if (currentState.escaped) {
+    qEl.textContent = "🎉 恭喜通關！已成功逃出舊校舍！";
+  } else if (!currentState.doorUnlocked) {
+    qEl.textContent =
+      currentState.knockCount2026 < 3
+        ? `步驟 1/5：請【2026 現代線】點擊「教室木門」敲門 3 下發出暗號（目前 ${currentState.knockCount2026}/3）。`
+        : `步驟 1/5：暗號已發出！請【1988 過去線】點擊「教室木門」回敲解開門栓！`;
+  } else if (!currentState.boardCleaned) {
+    qEl.textContent = `步驟 2/5：請【2026 現代線】點擊「黑板與投影布幕」用抹布擦掉灰塵！`;
+  } else if (!currentState.lockerUnlocked) {
+    qEl.textContent = `步驟 3/5：【1988 過去線】已看清黑板密碼，請在聊天室告訴隊友，並打開「13 號置物櫃」拿取鑰匙！`;
+  } else if (!currentState.pianoUnlocked) {
+    qEl.textContent = `步驟 4/5：已取得鑰匙！請任一方點擊「直立式鋼琴」打開琴蓋。`;
+  } else if (!currentState.pianoSolved) {
+    qEl.textContent = `步驟 4/5：【2026 現代線】可看到琴鍵鬼火順序，請告訴【1988 過去線】彈出正確旋律！`;
+  } else {
+    const th = String(currentState.targetHour).padStart(2, "0");
+    const tm = String(currentState.targetMinute).padStart(2, "0");
+    qEl.textContent = `步驟 5/5（最終關）：雙方點擊「機械校鐘」，1988 調時針、2026 調分針，共同校準至【${th} : ${tm}】！`;
+  }
+}
+
+function renderChat() {
+  const chatBox = document.getElementById("chat-messages");
+  const msgs = currentState.messages || [];
+  chatBox.innerHTML = msgs
+    .map((m) =>
+      m.sys
+        ? `<div class="msg-item sys">${m.text}</div>`
+        : `<div class="msg-item"><strong>${m.sender}：</strong>${m.text}</div>`
+    )
+    .join("");
+  chatBox.scrollTop = chatBox.scrollHeight;
 }
 
 // ==========================================
@@ -412,7 +515,9 @@ function applyState(state) {
 window.interactDoor = function () {
   if (currentState.escaped) return;
   if (currentState.doorUnlocked) {
-    showModal("🚪 教室木門", "<p>第一道暗號鎖已解開，但大門仍被一股磁場吸住，必須將牆上的<b>機械校鐘</b>校準至 <b>12:00</b> 才能徹底開啟！</p>");
+    const th = String(currentState.targetHour).padStart(2, "0");
+    const tm = String(currentState.targetMinute).padStart(2, "0");
+    showModal("🚪 教室木門", `<p>第一道暗號鎖已解開，大門上刻著一組發光時刻：<b>【${th} : ${tm}】</b>，必須將牆上的<b>機械校鐘</b>校準至此時間才能推開大門！</p>`);
     return;
   }
   if (myEra === "2026") {
@@ -460,18 +565,19 @@ window.interactBoard = function () {
         `<button class="primary" onclick="cleanBoard()">🧹 擦拭乾淨布幕</button><button onclick="closeModal()">關閉</button>`
       );
     } else {
-      showModal("📽️ 投影布幕（2026 視角）", "<p>布幕已經擦乾淨了！快問問 1988 時空的隊友，投影機照出了什麼字？</p>");
+      showModal("📽️ 投影布幕（2026 視角）", "<p>布幕已經擦乾淨了！快問問 1988 時空的隊友，投影機照出了什麼密碼？</p>");
     }
   } else {
     if (!currentState.boardCleaned) {
       showModal(
         "📽️ 舊式幻燈片投影機（1988 視角）",
-        "<p>投影機正亮著，但對面的布幕似乎被未來時空的厚重灰塵遮住了，畫面模糊不清（4 - 2 - 7 的影子若隱若現）。請 2026 隊友幫忙擦拭！</p>"
+        "<p>投影機正亮著，但對面的布幕被未來時空的厚重灰塵遮住了，畫面模糊不清。請 2026 隊友幫忙擦拭！</p>"
       );
     } else {
       showModal(
         "📽️ 舊式幻燈片投影機（1988 視角）",
-        "<p>畫面清晰了！布幕上投影出一張社團筆記：<br><b>「13 號置物櫃密碼：4 - 2 - 7」</b></p><p>快把這組密碼告訴 2026 隊友，或是直接去開 13 號置物櫃！</p>"
+        `<p>畫面清晰了！布幕上投影出本局的社團密碼：<br><b style="font-size:1.3rem; color:#fde047;">「13 號置物櫃密碼：${currentState.lockerCode}」</b></p>
+         <p>快把這組密碼告訴 2026 隊友，或直接輸入密碼打開 13 號置物櫃！</p>`
       );
     }
   }
@@ -480,29 +586,46 @@ window.interactBoard = function () {
 window.cleanBoard = function () {
   playSolveChime();
   syncState({ boardCleaned: true });
-  pushChat("系統", `${myName} 擦乾淨了投影布幕，1988 時空的投影畫面變清晰了！`, true);
+  pushChat("系統", `${myName} 擦乾淨了投影布幕，1988 時空的投影密碼變清晰了！`, true);
   closeModal();
 };
 
+// 關卡 3：13 號置物櫃（需輸入黑板上的隨機 3 碼密碼）
 window.interactLocker = function () {
-  const hasItem = currentState.lockerItem;
-  const inv = currentState.inventory || [];
+  if (!currentState.lockerUnlocked) {
+    showModal(
+      "🗄️ 13 號時空置物櫃（密碼鎖）",
+      `<p>櫃門掛著一個三位數密碼鎖（提示在黑板投影布幕上）：</p>
+       <input type="text" id="locker-pwd-input" placeholder="請輸入3位數字（例如 427）" maxlength="5" style="width:100%; padding:8px; margin-top:8px; background:#09090b; border:1px solid #52525b; color:#fff; font-size:1.1rem; text-align:center;" />`,
+      `<button class="primary" onclick="checkLockerPwd()">🔓 解鎖櫃門</button><button onclick="closeModal()">關閉</button>`
+    );
+    return;
+  }
 
+  const hasItem = currentState.lockerItem;
   if (hasItem) {
     showModal(
-      "🗄️ 13 號時空置物櫃",
-      `<p>櫃門沒鎖（密碼 4-2-7 已自動感應），裡面放著：<b>【${hasItem}】</b>。</p>
-       <p>放進這個櫃子的物品會同步出現在兩個時空的共享道具欄中！</p>`,
+      "🗄️ 13 號時空置物櫃（已開啟）",
+      `<p>裡面放著：<b>【${hasItem}】</b>。</p>
+       <p>拿取後會同步出現在兩個時空的共享道具欄中！</p>`,
       `<button class="primary" onclick="takeLockerItem()">✋ 拿取物品進共享道具欄</button><button onclick="closeModal()">關閉</button>`
     );
   } else {
-    showModal(
-      "🗄️ 13 號時空置物櫃",
-      `<p>櫃子裡面目前是空的。</p>`,
-      inv.length > 0
-        ? `<button class="primary" onclick="putItemBack()">📦 把【${inv[0]}】放回櫃子</button><button onclick="closeModal()">關閉</button>`
-        : `<button onclick="closeModal()">關閉</button>`
-    );
+    showModal("🗄️ 13 號時空置物櫃", "<p>櫃子裡的鑰匙已經拿出來了。</p>");
+  }
+};
+
+window.checkLockerPwd = function () {
+  const input = document.getElementById("locker-pwd-input").value.replace(/[^0-9]/g, "");
+  const cleanTarget = currentState.lockerCode.replace(/[^0-9]/g, "");
+  if (input === cleanTarget) {
+    playSolveChime();
+    syncState({ lockerUnlocked: true });
+    pushChat("系統", `${myName} 輸入正確密碼【${cleanTarget}】，打開了 13 號置物櫃！`, true);
+    interactLocker();
+  } else {
+    playRadioStatic(0.25, 0.25);
+    alert("密碼錯誤！請再確認黑板投影布幕上的三個數字。");
   }
 };
 
@@ -516,17 +639,8 @@ window.takeLockerItem = function () {
   closeModal();
 };
 
-window.putItemBack = function () {
-  playKnockSound();
-  const inv = [...(currentState.inventory || [])];
-  const item = inv.shift();
-  syncState({ lockerItem: item, inventory: inv });
-  pushChat("系統", `${myName} 將【${item}】放進了 13 號時空置物櫃。`, true);
-  closeModal();
-};
-
 window.inspectItem = function (itemName) {
-  showModal(`🎒 道具檢視：${itemName}`, "<p>一把刻著音樂社團徽章的黃銅鑰匙，似乎可以用來打開教室裡的<b>直立式鋼琴</b>琴蓋。</p>");
+  showModal(`🎒 道具檢視：${itemName}`, "<p>一把刻著音樂社團徽章的黃銅鑰匙，可以用來打開教室裡的<b>直立式鋼琴</b>琴蓋。</p>");
 };
 
 window.openPianoModal = function () {
@@ -546,19 +660,20 @@ window.openPianoModal = function () {
   }
 
   const currentInput = (currentState.pianoInput || []).join(" - ") || "等待 1988 彈奏中...";
+  const targetStr = currentState.pianoTarget.join(" → ");
 
   if (myEra === "2026") {
     showModal(
       "🎹 損壞的鋼琴（2026 廢墟視角）",
-      `<p>琴鍵已經斷裂無法按下，但在你的手電筒紫外線照射下，琴鍵上浮現了發光的鬼火手印順序：</p>
-       <p style="font-size:1.25rem; color:#38bdf8; font-weight:bold; margin:10px 0;">Do → Mi → Sol → Si</p>
+      `<p>手電筒紫外線照出了琴鍵上的發光鬼火手印順序（每局隨機）：</p>
+       <p style="font-size:1.3rem; color:#38bdf8; font-weight:bold; margin:10px 0;">${targetStr}</p>
        <p>目前從 1988 時空傳來的回音進度：<br><b style="color:#fde047;">${currentInput}</b></p>
        <p><small>※ 快在聊天室報出音符，讓 1988 隊友彈奏！</small></p>`
     );
   } else {
     showModal(
       "🎹 完好的直立式鋼琴（1988 過去視角）",
-      `<p>請依照 2026 隊友提供的旋律順序彈奏四個音符（琴聲會同步傳送到 2026 時空）：</p>
+      `<p>請依照 2026 隊友提供的旋律順序彈奏四個音符（琴聲會同步傳送到 2026）：</p>
        <p>目前輸入：<b style="color:#fde047;">${currentInput}</b></p>
        <div class="piano-keys">
          <button onclick="pressPianoKey('Do', 261.6)">Do</button>
@@ -582,10 +697,9 @@ window.unlockPiano = function () {
 
 window.pressPianoKey = function (note, freq) {
   playTone(freq, 0.4);
-  publishEvent("PIANO_NOTE", { note, freq });
-  localChannel.postMessage({ roomId: currentRoomId, pianoFreq: freq });
+  sendPacket("PIANO_NOTE", { note, freq });
 
-  const target = ["Do", "Mi", "Sol", "Si"];
+  const target = currentState.pianoTarget;
   let seq = [...(currentState.pianoInput || []), note];
 
   const isMatchSoFar = seq.every((val, idx) => val === target[idx]);
@@ -610,14 +724,18 @@ window.pressPianoKey = function (note, freq) {
   openPianoModal();
 };
 
+// 關卡 5：機械校鐘（修正 2026 分針可正常調整，且目標為隨機時刻）
 window.openClockModal = function () {
   if (!currentState.pianoSolved) {
-    showModal("🕰️ 牆上的機械校鐘", "<p>校鐘的齒輪目前完全卡死，似乎需要某種聲音的共鳴（解開鋼琴謎題）才會啟動。</p>");
+    showModal("🕰️ 牆上的機械校鐘", "<p>校鐘的齒輪目前完全卡死，似乎需要解開鋼琴旋律才會啟動。</p>");
     return;
   }
 
   const hh = String(currentState.clockHour).padStart(2, "0");
   const mm = String(currentState.clockMinute).padStart(2, "0");
+  const th = String(currentState.targetHour).padStart(2, "0");
+  const tm = String(currentState.targetMinute).padStart(2, "0");
+
   const controlBtn =
     myEra === "1988"
       ? `<button class="primary" onclick="adjustClock('hour')">🕒 撥動【時針】(+1 小時)</button>`
@@ -625,9 +743,9 @@ window.openClockModal = function () {
 
   showModal(
     "🕰️ 午夜機械校鐘校準",
-    `<p>必須讓兩個時空的時間同時停在 <b>12 : 00</b> 才能打開大門！</p>
-     <p style="font-size:1.5rem; text-align:center; margin:12px 0; color:#fbbf24;">目前時間：${hh} : ${mm}</p>
-     <p><small>※ 1988 時空只能調整「時針」，2026 時空只能調整「分針」。</small></p>`,
+    `<p>大門提示的本局目標時刻為：<b style="font-size:1.3rem; color:#38bdf8;">${th} : ${tm}</b></p>
+     <p style="font-size:1.6rem; text-align:center; margin:12px 0; color:#fbbf24;">目前校鐘時間：${hh} : ${mm}</p>
+     <p><small>※ 1988 過去線負責調整「時針」，2026 現代線負責調整「分針」。</small></p>`,
     `${controlBtn}<button onclick="closeModal()">關閉</button>`
   );
 };
@@ -642,7 +760,7 @@ window.adjustClock = function (type) {
     m = (m + 15) % 60;
   }
 
-  const isEscaped = h === 12 && m === 0 && currentState.doorUnlocked;
+  const isEscaped = h === currentState.targetHour && m === currentState.targetMinute && currentState.doorUnlocked;
   syncState({ clockHour: h, clockMinute: m, escaped: isEscaped });
 
   if (!isEscaped) {
@@ -654,46 +772,80 @@ window.adjustClock = function (type) {
 };
 
 // ==========================================
-// 怨靈巡邏 ＋ 心跳聲 ＋ 空白鍵憋氣躲避系統
+// 怨靈隨機出現 ＋ 出現前 3 秒全螢幕預警 ＋ 憋氣音效系統
 // ==========================================
+function startRandomGhostScheduler() {
+  if (randomGhostInterval) clearInterval(randomGhostInterval);
+  // 每 32 秒檢查一次並隨機觸發怨靈靠近
+  randomGhostInterval = setInterval(() => {
+    if (
+      document.getElementById("game-screen").classList.contains("active") &&
+      currentState.ghostState === "safe" &&
+      !currentState.escaped
+    ) {
+      triggerGhostEvent();
+    }
+  }, 32000);
+}
+
 window.triggerGhostEvent = function () {
   if (currentState.ghostState !== "safe") return;
-  playRadioStatic(0.4, 0.25);
-  pushChat("系統", "👣 走廊傳來拖行聲……有東西正在靠近教室！準備按住空白鍵憋氣！", true);
+  playRadioStatic(0.45, 0.3);
+  pushChat("系統", "👣 警告！走廊傳來沉重腳步聲，3 秒後怨靈將抵達門外！", true);
   syncState({ ghostState: "warning" });
 
+  // 3 秒全螢幕預警後，進入 4 秒極度危險期
   setTimeout(() => {
     syncState({ ghostState: "danger" });
     setTimeout(() => {
       syncState({ ghostState: "safe" });
       pushChat("系統", "腳步聲漸漸遠去了……暫時安全。", true);
     }, 4000);
-  }, 3500);
+  }, 3000);
 };
 
 let lastGhostState = "safe";
+let warningCountdownTimer = null;
+
 function updateGhostVisuals(state) {
   if (state === lastGhostState) return;
   lastGhostState = state;
 
   const statusEl = document.getElementById("ghost-status");
+  const warningOverlay = document.getElementById("ghost-warning-overlay");
+  const countdownText = document.getElementById("warning-countdown");
+
   clearInterval(heartbeatTimer);
   clearInterval(staticTimer);
+  clearInterval(warningCountdownTimer);
   document.body.classList.remove("ghost-danger");
+  warningOverlay.classList.add("hidden");
 
   if (state === "safe") {
     statusEl.className = "safe";
-    statusEl.textContent = "走廊狀態：安靜（按 G 鍵可測試怨靈靠近）";
+    statusEl.textContent = "走廊狀態：安靜（怨靈將隨機巡邏）";
   } else if (state === "warning") {
+    // 出現前 3 秒全螢幕警告畫面 + 倒數
     statusEl.className = "warning";
-    statusEl.textContent = "⚠️ 腳步聲靠近中……準備屏住呼吸！";
-    heartbeatTimer = setInterval(() => playHeartbeat(isHoldingBreath ? 0.3 : 0.7), 750);
-    staticTimer = setInterval(() => playRadioStatic(0.18, 0.14), 1100);
+    statusEl.textContent = "⚠️ 怨靈逼近中！準備長按空白鍵憋氣！";
+    warningOverlay.classList.remove("hidden");
+
+    let secLeft = 3;
+    countdownText.textContent = `${secLeft} 秒後怨靈將經過門外，請立刻長按【空白鍵 Space】憋氣！`;
+    warningCountdownTimer = setInterval(() => {
+      secLeft--;
+      if (secLeft > 0) {
+        countdownText.textContent = `${secLeft} 秒後怨靈將經過門外，請立刻長按【空白鍵 Space】憋氣！`;
+      }
+    }, 1000);
+
+    heartbeatTimer = setInterval(() => playHeartbeat(isHoldingBreath ? 0.35 : 0.75, isHoldingBreath), 700);
+    staticTimer = setInterval(() => playRadioStatic(0.2, 0.16), 900);
   } else if (state === "danger") {
     statusEl.className = "danger";
-    statusEl.textContent = "🚨 怨靈就在門外！立刻長按【空白鍵 Space】憋氣！";
+    statusEl.textContent = "🚨 怨靈就在門外！保持長按【空白鍵 Space】憋氣！";
     document.body.classList.add("ghost-danger");
-    heartbeatTimer = setInterval(() => playHeartbeat(isHoldingBreath ? 0.4 : 1.0), 400);
+    heartbeatTimer = setInterval(() => playHeartbeat(isHoldingBreath ? 0.45 : 1.0, isHoldingBreath), 380);
     staticTimer = setInterval(() => playRadioStatic(0.3, 0.28), 500);
   }
 }
@@ -702,11 +854,16 @@ window.startBreath = function () {
   if (isHoldingBreath) return;
   isHoldingBreath = true;
   document.body.classList.add("holding-breath");
+  // 播放深吸一口氣的音效！
+  playBreathSound(true);
 };
 
 window.stopBreath = function () {
+  if (!isHoldingBreath) return;
   isHoldingBreath = false;
   document.body.classList.remove("holding-breath");
+  // 播放緩緩吐氣的音效！
+  playBreathSound(false);
 };
 
 window.addEventListener("keydown", (e) => {
@@ -714,8 +871,6 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Space") {
     e.preventDefault();
     startBreath();
-  } else if (e.key.toLowerCase() === "g") {
-    triggerGhostEvent();
   }
 });
 
