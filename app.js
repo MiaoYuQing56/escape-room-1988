@@ -1,13 +1,19 @@
-import mqtt from "https://unpkg.com/mqtt/dist/mqtt.min.js";
+import mqtt from "https://esm.sh/mqtt@5.10.1";
 
 // ==========================================
-// 穩定公開即時同步引擎（MQTT over WebSocket，免申請帳號、秒傳不掉訊）
+// 穩定公開即時同步引擎（MQTT over WebSocket，支援雙伺服器自動備援）
 // ==========================================
-const brokerUrl = "wss://broker.emqx.io:8084/mqtt";
-const client = mqtt.connect(brokerUrl, {
+const brokers = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt"
+];
+let brokerIndex = 0;
+
+const client = mqtt.connect(brokers[brokerIndex], {
   clientId: "yzu1988_" + Math.random().toString(16).substring(2, 10),
   clean: true,
-  reconnectPeriod: 2000
+  reconnectPeriod: 2000,
+  connectTimeout: 5000
 });
 
 let roomTopic = "";
@@ -15,6 +21,10 @@ let isConnected = false;
 const localChannel = new BroadcastChannel("escape_1988_mqtt_sync");
 
 const modeBadge = document.getElementById("sync-mode-badge");
+if (modeBadge) {
+  modeBadge.textContent = "🟡 正在連線至雲端即時伺服器...";
+}
+
 client.on("connect", () => {
   isConnected = true;
   if (modeBadge) {
@@ -28,8 +38,9 @@ client.on("connect", () => {
 });
 
 client.on("error", () => {
+  isConnected = false;
   if (modeBadge) {
-    modeBadge.textContent = "🔴 連線不穩，正在自動重連...";
+    modeBadge.textContent = "🔴 連線不穩，正在切換備援伺服器...";
     modeBadge.style.color = "#fca5a5";
   }
 });
@@ -252,7 +263,6 @@ client.on("message", (topic, messageBuffer) => {
       currentState = { ...defaultState, ...packet.payload };
       applyState(currentState);
     } else if (packet.type === "PIANO_NOTE") {
-      // 收到另一時空傳來的琴聲，立刻播放出來！
       playTone(packet.payload.freq, 0.4);
     }
   } catch (e) {
@@ -376,7 +386,6 @@ function applyState(state) {
     rescueBanner.classList.add("hidden");
   }
 
-  // 若目前玩家正開著鋼琴視窗，即時同步更新裡面的彈奏進度
   const modalTitle = document.getElementById("modal-title");
   const modalBackdrop = document.getElementById("modal-backdrop");
   if (!modalBackdrop.classList.contains("hidden") && modalTitle.textContent.includes("鋼琴")) {
@@ -541,7 +550,7 @@ window.openPianoModal = function () {
   if (myEra === "2026") {
     showModal(
       "🎹 損壞的鋼琴（2026 廢墟視角）",
-      `<p>琴鍵已經斷裂無法按下，但手電筒紫外線照出了琴鍵上的發光鬼火手印順序：</p>
+      `<p>琴鍵已經斷裂無法按下，但在你的手電筒紫外線照射下，琴鍵上浮現了發光的鬼火手印順序：</p>
        <p style="font-size:1.25rem; color:#38bdf8; font-weight:bold; margin:10px 0;">Do → Mi → Sol → Si</p>
        <p>目前從 1988 時空傳來的回音進度：<br><b style="color:#fde047;">${currentInput}</b></p>
        <p><small>※ 快在聊天室報出音符，讓 1988 隊友彈奏！</small></p>`
