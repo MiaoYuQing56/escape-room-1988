@@ -1,10 +1,10 @@
 // ==========================================
-// [v2026-STORY] 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
+// [v2026-FINAL] 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
 // ==========================================
 let mqttClient = null;
 let isConnected = false;
 const myClientId = "yzu_" + Math.random().toString(36).substring(2, 10);
-const localChannel = new BroadcastChannel("escape_1988_v2026_story");
+const localChannel = new BroadcastChannel("escape_1988_v2026_final");
 
 const modeBadge = document.getElementById("sync-mode-badge");
 const chatHeader = document.querySelector(".chat-header");
@@ -80,7 +80,7 @@ function tryNextBroker() {
 
 function subscribeRoomTopic(roomId) {
   if (!mqttClient || !isConnected) return;
-  const topic = `yzu/escape1988/v2026story/room/${roomId}`;
+  const topic = `yzu/escape1988/v2026final/room/${roomId}`;
   mqttClient.subscribe(topic, (err) => {
     if (!err) {
       sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
@@ -106,7 +106,7 @@ function sendPacket(type, payload) {
   };
   const raw = JSON.stringify(packet);
   if (mqttClient && isConnected) {
-    const topic = `yzu/escape1988/v2026story/room/${currentRoomId}`;
+    const topic = `yzu/escape1988/v2026final/room/${currentRoomId}`;
     mqttClient.publish(topic, raw);
   }
   localChannel.postMessage(packet);
@@ -445,10 +445,54 @@ function resetRoom() {
 // ==========================================
 // 5. 雙時空結局故事劇場與通關結算
 // ==========================================
+function ensureVictoryOverlayExists() {
+  let overlay = document.getElementById("victory-overlay");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "victory-overlay";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 50% 15%, rgba(251,191,36,0.45), rgba(15,23,42,0.97) 68%);display:flex;align-items:center;justify-content:center;padding:18px;overflow-y:auto;";
+    overlay.innerHTML = `
+      <div class="victory-card" style="max-width:680px;width:100%;background:linear-gradient(160deg,#241d18,#0f172a);border:2px solid #fbbf24;border-radius:20px;padding:28px;text-align:center;color:#fef3c7;">
+        <div class="victory-header" style="display:flex;justify-content:space-between;margin-bottom:12px;">
+          <span class="victory-badge">🌅 TRUE ENDING · 1988.11.01 06:00 AM</span>
+          <div class="archive-stamp">檔案解密完成</div>
+        </div>
+        <h1 style="color:#fff;margin-bottom:4px;">《未寄出的畢業演奏曲》</h1>
+        <p class="victory-subtitle" style="color:#fcd34d;margin-bottom:16px;">—— 舊藝能大樓 3F 時空輪迴終章 ——</p>
+        <div class="twin-photos" style="display:flex;gap:12px;margin-bottom:16px;">
+          <div class="photo-frame frame-1988" style="flex:1;padding:12px;border:1px solid #fbbf24;border-radius:10px;text-align:left;">
+            <div class="photo-tag">FILM · 1988 記憶底片</div>
+            <div class="photo-scene">🎹 暖陽灑落的完好琴房</div>
+            <div class="photo-player" id="vic-p1988">1988 演奏者</div>
+          </div>
+          <div class="photo-frame frame-2026" style="flex:1;padding:12px;border:1px solid #38bdf8;border-radius:10px;text-align:left;">
+            <div class="photo-tag">REC · 2026 廢墟鏡頭</div>
+            <div class="photo-scene">🚪 晨光穿透的敞開木門</div>
+            <div class="photo-player" id="vic-p2026">2026 探索者</div>
+          </div>
+        </div>
+        <div class="story-scroll-box" style="background:rgba(0,0,0,0.5);border-left:3px solid #fbbf24;padding:14px;margin-bottom:16px;text-align:left;">
+          <p id="victory-story-text" class="victory-story" style="line-height:1.75;color:#f3f4f6;white-space:pre-line;"></p>
+        </div>
+        <div class="victory-summary" style="margin-bottom:18px;">
+          <div class="summary-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="summary-item"><span class="label">🔐 社團置物櫃密碼</span><strong id="vic-code">--</strong></div>
+            <div class="summary-item"><span class="label">🎶 鎮魂鋼琴旋律</span><strong id="vic-piano">--</strong></div>
+            <div class="summary-item"><span class="label">🕰️ 時空重合時刻</span><strong id="vic-clock">--</strong></div>
+            <div class="summary-item"><span class="label">📂 結案狀態</span><strong style="color:#86efac;">執念消散・全員生還</strong></div>
+          </div>
+        </div>
+        <button class="btn-victory-restart" style="width:100%;padding:13px;background:#f59e0b;color:#111;font-weight:bold;border:none;border-radius:10px;cursor:pointer;" onclick="resetRoom()">🔄 重啟時空裂縫（開啟下一局隨機謎題）</button>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+  }
+  return overlay;
+}
+
 function showVictoryScreen() {
   closeModal();
-  const victoryOverlay = document.getElementById("victory-overlay");
-  if (!victoryOverlay) return;
+  const victoryOverlay = ensureVictoryOverlayExists();
 
   const p1988 = currentState.player1988 || (myEra === "1988" ? myName : "1988 過去線學生");
   const p2026 = currentState.player2026 || (myEra === "2026" ? myName : "2026 廢墟探索者");
@@ -456,11 +500,17 @@ function showVictoryScreen() {
   const tm = String(currentState.targetMinute).padStart(2, "0");
   const melody = (currentState.pianoTarget || []).join(" → ");
 
-  document.getElementById("vic-p1988").textContent = p1988;
-  document.getElementById("vic-p2026").textContent = p2026;
-  document.getElementById("vic-code").textContent = currentState.lockerCode;
-  document.getElementById("vic-piano").textContent = melody;
-  document.getElementById("vic-clock").textContent = `${th} : ${tm}`;
+  const elP1988 = document.getElementById("vic-p1988");
+  const elP2026 = document.getElementById("vic-p2026");
+  const elCode = document.getElementById("vic-code");
+  const elPiano = document.getElementById("vic-piano");
+  const elClock = document.getElementById("vic-clock");
+
+  if (elP1988) elP1988.textContent = p1988;
+  if (elP2026) elP2026.textContent = p2026;
+  if (elCode) elCode.textContent = currentState.lockerCode;
+  if (elPiano) elPiano.textContent = melody;
+  if (elClock) elClock.textContent = `${th} : ${tm}`;
 
   victoryOverlay.classList.remove("hidden");
   victoryOverlay.style.display = "flex";
@@ -475,16 +525,18 @@ function showVictoryScreen() {
       `當機械校鐘的時針與分針在【${th} : ${tm}】完美重合，門外的腳步聲化作一陣溫柔的晨風——兩扇大門同時向著 1988 年 11 月 1 日的黎明敞開。`;
 
     const storyEl = document.getElementById("victory-story-text");
-    storyEl.textContent = "";
-    let idx = 0;
-    clearInterval(storyTypeTimer);
-    storyTypeTimer = setInterval(() => {
-      storyEl.textContent += fullStory[idx];
-      idx++;
-      if (idx >= fullStory.length) {
-        clearInterval(storyTypeTimer);
-      }
-    }, 28);
+    if (storyEl) {
+      storyEl.textContent = "";
+      let idx = 0;
+      clearInterval(storyTypeTimer);
+      storyTypeTimer = setInterval(() => {
+        storyEl.textContent += fullStory[idx];
+        idx++;
+        if (idx >= fullStory.length) {
+          clearInterval(storyTypeTimer);
+        }
+      }, 26);
+    }
   }
 }
 
@@ -493,6 +545,34 @@ function hideVictoryScreen() {
   if (!victoryOverlay) return;
   victoryOverlay.classList.add("hidden");
   victoryOverlay.style.display = "none";
+}
+
+function broadcastVictory(h, m) {
+  currentState.clockHour = h;
+  currentState.clockMinute = m;
+  currentState.escaped = true;
+  applyState(currentState);
+  pushChat("系統", "🌅 校鐘歸零！教室木門在晨光中敞開，成功逃出舊校舍！", true);
+
+  const victoryPayload = {
+    clockHour: h,
+    clockMinute: m,
+    escaped: true,
+    player1988: currentState.player1988,
+    player2026: currentState.player2026,
+    lockerCode: currentState.lockerCode,
+    pianoTarget: currentState.pianoTarget,
+    targetHour: currentState.targetHour,
+    targetMinute: currentState.targetMinute
+  };
+  sendPacket("FULL_SYNC", currentState);
+  sendPacket("GAME_ESCAPED", victoryPayload);
+  setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 300);
+  setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 800);
+}
+
+function forceVictoryDemo() {
+  broadcastVictory(currentState.targetHour, currentState.targetMinute);
 }
 
 function applyState(state) {
@@ -891,31 +971,16 @@ function adjustClock(type) {
     m = (m + 15) % 60;
   }
 
-  const isEscaped = (h === Number(currentState.targetHour)) && (m === Number(currentState.targetMinute)) && currentState.doorUnlocked;
-  currentState.clockHour = h;
-  currentState.clockMinute = m;
-  currentState.escaped = isEscaped;
-  applyState(currentState);
-  sendPacket("FULL_SYNC", currentState);
+  const isEscaped = (h === Number(currentState.targetHour)) && (m === Number(currentState.targetMinute));
 
   if (!isEscaped) {
+    currentState.clockHour = h;
+    currentState.clockMinute = m;
+    applyState(currentState);
+    sendPacket("FULL_SYNC", currentState);
     openClockModal();
   } else {
-    pushChat("系統", "🌅 校鐘歸零！教室木門在晨光中敞開，成功逃出舊校舍！", true);
-    const victoryPayload = {
-      clockHour: h,
-      clockMinute: m,
-      escaped: true,
-      player1988: currentState.player1988,
-      player2026: currentState.player2026,
-      lockerCode: currentState.lockerCode,
-      pianoTarget: currentState.pianoTarget,
-      targetHour: currentState.targetHour,
-      targetMinute: currentState.targetMinute
-    };
-    sendPacket("GAME_ESCAPED", victoryPayload);
-    setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 300);
-    setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 800);
+    broadcastVictory(h, m);
   }
 }
 

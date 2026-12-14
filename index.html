@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>1988 舊校舍檔案：雙生時空</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=2026final" />
 </head>
 <body>
   <!-- 老舊電視掃描線與暗角 -->
@@ -128,8 +128,9 @@
         <span id="ghost-status" class="safe">走廊狀態：安靜（怨靈將隨機巡邏）</span>
       </div>
       <div class="status-right">
-        <button class="btn-small" onclick="triggerGhostEvent()" title="簡報Demo用立即觸發">👻 立即召喚怨靈</button>
-        <button class="btn-small danger" onclick="resetRoom()">🔄 重新隨機開局</button>
+        <button class="btn-small" onclick="triggerGhostEvent()" title="簡報Demo用立即觸發">👻 召喚怨靈</button>
+        <button class="btn-small" onclick="forceVictoryDemo()" title="測試雙邊通關結局畫面">🌅 測試通關</button>
+        <button class="btn-small danger" onclick="resetRoom()">🔄 重新開局</button>
       </div>
     </header>
 
@@ -188,14 +189,12 @@
         </div>
 
         <div class="bottom-hud">
-          <div class="breath-box">
-            <div class="breath-header">
-              <span>🫁 肺活量（長按 <b>空白鍵 Space</b> 或按住右側鈕屏住呼吸）</span>
-              <button id="hold-breath-btn" onmousedown="startBreath()" onmouseup="stopBreath()" onmouseleave="stopBreath()" ontouchstart="startBreath()" ontouchend="stopBreath()">按住屏息</button>
-            </div>
-            <div class="oxygen-track">
-              <div id="oxygen-bar"></div>
-            </div>
+          <div class="breath-header">
+            <span>🫁 肺活量（長按 <b>空白鍵 Space</b> 或按住右側鈕屏住呼吸）</span>
+            <button id="hold-breath-btn" onmousedown="startBreath()" onmouseup="stopBreath()" onmouseleave="stopBreath()" ontouchstart="startBreath()" ontouchend="stopBreath()">按住屏息</button>
+          </div>
+          <div class="oxygen-track">
+            <div id="oxygen-bar"></div>
           </div>
 
           <div class="inventory-bar">
@@ -240,6 +239,6 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js"><\/script>');
     }
   </script>
-  <script src="app.js?v=2026story"></script>
+  <script src="app.js?v=2026final"></script>
 </body>
 </html>
