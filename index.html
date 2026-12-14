@@ -74,7 +74,7 @@
       </div>
     </header>
 
-    <!-- 步驟任務指引列（解決玩家不知道要幹嘛的問題） -->
+    <!-- 步驟任務指引列 -->
     <div class="quest-bar">
       <span class="quest-tag">📌 當前目標</span>
       <span id="quest-text">步驟 1/5：請【2026 現代線】玩家點擊「教室木門」敲門 3 下發出暗號！</span>
@@ -186,6 +186,8 @@
       </div>
     </div>
   </div>
+
+  <!-- 雙 CDN 備援載入 MQTT，確保絕不漏載 -->
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <script>
     if (typeof mqtt === "undefined") {
@@ -193,7 +195,5 @@
     }
   </script>
   <script src="app.js"></script>
-</body>
-</html>
 </body>
 </html>
