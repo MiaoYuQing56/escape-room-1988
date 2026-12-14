@@ -1,97 +1,73 @@
 // ==========================================
-// 步驟一：三伺服器自動切換 MQTT 連線 + 真實錯誤診斷
+// 步驟一：標準 HTTPS (443埠) 跨裝置即時推播通道（ntfy.sh，絕不被防火牆擋埠）
 // ==========================================
-let mqttClient = null;
+let sseSource = null;
 let isConnected = false;
 const myClientId = "yzu_" + Math.random().toString(36).substring(2, 10);
-const localChannel = new BroadcastChannel("escape_1988_mqtt_backup");
+const localChannel = new BroadcastChannel("escape_1988_http_sync");
 
 const modeBadge = document.getElementById("sync-mode-badge");
 const chatHeader = document.querySelector(".chat-header");
 
-// 依序嘗試三個全球公開 MQTT WebSocket 伺服器（包含標準 443 加密埠，避免學校/手機擋埠）
-const BROKERS = [
-  "wss://broker.emqx.io:8084/mqtt",
-  "wss://broker.hivemq.com:8884/mqtt",
-  "wss://test.mosquitto.org:8081/mqtt"
-];
-let brokerIndex = 0;
-
-function logNetDebug(msg) {
-  console.log("[連線診斷]", msg);
-  if (modeBadge) modeBadge.textContent = msg;
-  if (chatHeader) chatHeader.textContent = `📻 ${msg}`;
+function logNetDebug(msg, color = "#86efac") {
+  if (modeBadge) {
+    modeBadge.textContent = msg;
+    modeBadge.style.color = color;
+  }
+  if (chatHeader) {
+    chatHeader.textContent = `📻 ${msg}`;
+  }
 }
 
-function initMqttBroker() {
-  if (typeof mqtt === "undefined") {
-    logNetDebug("🔴 錯誤：index.html 未載入 mqtt.min.js！");
-    return;
+// 測試與啟動 HTTPS 即時頻道
+function initCloudChannel(roomId = "LOBBY_TEST") {
+  if (sseSource) {
+    sseSource.close();
   }
 
-  const url = BROKERS[brokerIndex];
-  logNetDebug(`🟡 嘗試連線至伺服器 (${brokerIndex + 1}/3)...`);
+  const safeRoom = roomId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() || "YZU1988";
+  const topicUrl = `https://ntfy.sh/yzu_escape_1988_${safeRoom}/sse`;
 
-  mqttClient = mqtt.connect(url, {
-    clientId: myClientId,
-    clean: true,
-    connectTimeout: 5000,
-    reconnectPeriod: 0 // 失敗時由我們手動切換下一個伺服器
-  });
+  logNetDebug("🟡 正在建立標準 HTTPS 加密通道...", "#fde047");
 
-  mqttClient.on("connect", () => {
+  sseSource = new EventSource(topicUrl);
+
+  sseSource.onopen = () => {
     isConnected = true;
-    logNetDebug(`🟢 已連線 (${brokerIndex + 1}/3)！雙向通訊就緒`);
+    logNetDebug("🟢 雲端即時通道已連通（跨裝置聊天室就緒）", "#86efac");
     if (currentRoomId) {
-      subscribeRoomTopic(currentRoomId);
+      sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
+      sendPacket("REQUEST_SYNC", {});
     }
-  });
+  };
 
-  mqttClient.on("error", (err) => {
-    logNetDebug(`🔴 伺服器 ${brokerIndex + 1} 失敗：${err.message || "連線被擋"}`);
-    mqttClient.end(true);
-    tryNextBroker();
-  });
-
-  mqttClient.on("close", () => {
-    if (!isConnected) {
-      tryNextBroker();
-    }
-  });
-
-  mqttClient.on("message", (topic, messageBuffer) => {
+  sseSource.onmessage = (event) => {
     try {
-      const data = JSON.parse(messageBuffer.toString());
+      const wrapper = JSON.parse(event.data);
+      if (wrapper.event !== "message" || !wrapper.message) return;
+
+      const data = JSON.parse(wrapper.message);
       if (data.senderId === myClientId) return;
       handleIncomingPacket(data);
     } catch (e) {
-      console.error("封包解析失敗", e);
+      // 忽略心跳與非遊戲訊息
     }
-  });
-}
+  };
 
-function tryNextBroker() {
-  isConnected = false;
-  brokerIndex = (brokerIndex + 1) % BROKERS.length;
-  setTimeout(initMqttBroker, 1500);
+  sseSource.onerror = () => {
+    isConnected = false;
+    logNetDebug("🟡 網路波動，正在自動重連...", "#fde047");
+  };
 }
 
 function subscribeRoomTopic(roomId) {
-  if (!mqttClient || !isConnected) return;
-  const topic = `yzu/escape1988/room/${roomId}`;
-  mqttClient.subscribe(topic, (err) => {
-    if (!err) {
-      sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
-      sendPacket("REQUEST_SYNC", {});
-    } else {
-      logNetDebug(`🔴 訂閱房號失敗：${err.message}`);
-    }
-  });
+  initCloudChannel(roomId);
 }
 
-initMqttBroker();
+// 大廳一開啟先測試連線
+initCloudChannel("LOBBY_PING");
 
-// 同電腦雙分頁備援
+// 同電腦雙分頁即時同步備援
 localChannel.onmessage = (e) => {
   if (e.data.roomId === currentRoomId && e.data.senderId !== myClientId) {
     handleIncomingPacket(e.data);
@@ -105,12 +81,18 @@ function sendPacket(type, payload) {
     type,
     payload
   };
-  const raw = JSON.stringify(packet);
-  if (mqttClient && isConnected) {
-    const topic = `yzu/escape1988/room/${currentRoomId}`;
-    mqttClient.publish(topic, raw);
-  }
+
+  // 本機分頁同步
   localChannel.postMessage(packet);
+
+  // 透過標準 HTTPS POST 發送到跨裝置頻道
+  const safeRoom = (currentRoomId || "YZU1988").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  fetch(`https://ntfy.sh/yzu_escape_1988_${safeRoom}`, {
+    method: "POST",
+    body: JSON.stringify(packet)
+  }).catch((err) => {
+    console.error("發送失敗:", err);
+  });
 }
 
 // ==========================================
