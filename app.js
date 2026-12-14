@@ -1,10 +1,10 @@
 // ==========================================
-// 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
+// [v2026-FINAL] 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
 // ==========================================
 let mqttClient = null;
 let isConnected = false;
 const myClientId = "yzu_" + Math.random().toString(36).substring(2, 10);
-const localChannel = new BroadcastChannel("escape_1988_mqtt_backup");
+const localChannel = new BroadcastChannel("escape_1988_v2026_final");
 
 const modeBadge = document.getElementById("sync-mode-badge");
 const chatHeader = document.querySelector(".chat-header");
@@ -28,12 +28,12 @@ function logNetDebug(msg, color = "#86efac") {
 
 function initMqttBroker() {
   if (typeof mqtt === "undefined") {
-    logNetDebug("🔴 錯誤：index.html 未載入 mqtt.min.js！", "#fca5a5");
+    logNetDebug("🔴 [v2026-FINAL] 錯誤：index.html 未載入 mqtt.min.js！", "#fca5a5");
     return;
   }
 
   const url = BROKERS[brokerIndex];
-  logNetDebug(`🟡 嘗試連線至雲端伺服器 (${brokerIndex + 1}/3)...`, "#fde047");
+  logNetDebug(`🟡 [v2026-FINAL] 嘗試連線至伺服器 (${brokerIndex + 1}/3)...`, "#fde047");
 
   mqttClient = mqtt.connect(url, {
     clientId: myClientId,
@@ -44,7 +44,7 @@ function initMqttBroker() {
 
   mqttClient.on("connect", () => {
     isConnected = true;
-    logNetDebug(`🟢 已連線 (${brokerIndex + 1}/3)！跨裝置即時互通就緒`, "#86efac");
+    logNetDebug(`🟢 [v2026-FINAL] 已連線 (${brokerIndex + 1}/3)！跨裝置即時互通就緒`, "#86efac");
     if (currentRoomId) {
       subscribeRoomTopic(currentRoomId);
     }
@@ -80,7 +80,7 @@ function tryNextBroker() {
 
 function subscribeRoomTopic(roomId) {
   if (!mqttClient || !isConnected) return;
-  const topic = `yzu/escape1988/room/${roomId}`;
+  const topic = `yzu/escape1988/v2026final/room/${roomId}`;
   mqttClient.subscribe(topic, (err) => {
     if (!err) {
       sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
@@ -106,7 +106,7 @@ function sendPacket(type, payload) {
   };
   const raw = JSON.stringify(packet);
   if (mqttClient && isConnected) {
-    const topic = `yzu/escape1988/room/${currentRoomId}`;
+    const topic = `yzu/escape1988/v2026final/room/${currentRoomId}`;
     mqttClient.publish(topic, raw);
   }
   localChannel.postMessage(packet);
@@ -483,7 +483,7 @@ function applyState(state) {
     rescueBanner.classList.add("hidden");
   }
 
-  // 自動刷新開啟中的彈跳視窗（包含木門、鋼琴、置物櫃、機械校鐘）
+  // 自動刷新開啟中的彈跳視窗（木門、鋼琴、置物櫃、機械校鐘）
   const modalTitle = document.getElementById("modal-title");
   const modalBackdrop = document.getElementById("modal-backdrop");
   if (!modalBackdrop.classList.contains("hidden")) {
