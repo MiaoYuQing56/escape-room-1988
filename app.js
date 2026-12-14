@@ -1,57 +1,75 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, set, onValue, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
 // ==========================================
-// 真正跨裝置多人即時廣播引擎（Pub/Sub WebSocket + 本機分頁同步）
+// 【最穩連線設定】申請 Firebase 後把設定貼在下方覆蓋（2分鐘搞定，100%秒傳）
+// 若暫時維持 "YOUR_API_KEY"，會自動啟用免註冊雲端備援通道
 // ==========================================
-let ws = null;
-let isWsReady = false;
-const localChannel = new BroadcastChannel("escape_1988_pubsub_v4");
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  databaseURL: "https://YOUR_PROJECT-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "YOUR_PROJECT",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "000000000",
+  appId: "1:000000000:web:000000"
+};
+
+const useFirebase = firebaseConfig.apiKey !== "YOUR_API_KEY";
+let db = null;
+let roomRef = null;
+let fallbackWs = null;
+let fallbackReady = false;
+const localChannel = new BroadcastChannel("escape_1988_v5_sync");
 const myClientId = Math.random().toString(36).substring(2, 10);
 
 const modeBadge = document.getElementById("sync-mode-badge");
 
-function connectPubSubServer() {
-  // 使用支援同頻道多人廣播轉發的公開即時通道
-  ws = new WebSocket("wss://free.blr2.piesocket.com/v3/1?api_key=VCXCEuvhGcBDP7XhiJJUDvR1e1D3eiVjgZ9VRiaV&notify_self=0");
+if (useFirebase) {
+  const app = initializeApp(firebaseConfig);
+  db = getDatabase(app);
+  if (modeBadge) {
+    modeBadge.textContent = "🟢 Google Firebase 雲端已連線（跨裝置 100% 秒傳就緒）";
+    modeBadge.style.color = "#86efac";
+  }
+} else {
+  connectFallbackRelay();
+}
 
-  ws.onopen = () => {
-    isWsReady = true;
+function connectFallbackRelay() {
+  // 使用免費公共即時轉發通道（免註冊）
+  fallbackWs = new WebSocket("wss://socketsbay.com/wss/v2/1/demo/");
+
+  fallbackWs.onopen = () => {
+    fallbackReady = true;
     if (modeBadge) {
-      modeBadge.textContent = "🟢 跨裝置多人廣播伺服器已連線（1988 / 2026 秒傳就緒）";
+      modeBadge.textContent = "🟢 雲端即時通道已連線（免註冊跨裝置同步就緒）";
       modeBadge.style.color = "#86efac";
     }
     if (currentRoomId && myName) {
-      sendPacket("REQUEST_SYNC", {});
+      sendPacket("REQUEST_SYNC", { requesterEra: myEra });
     }
   };
 
-  ws.onmessage = (event) => {
+  fallbackWs.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data);
       if (data.app !== "YZU_ESCAPE_1988" || data.roomId !== currentRoomId) return;
       if (data.senderId === myClientId) return;
-
       handleIncomingPacket(data);
-    } catch (e) {
-      // 忽略非 JSON 系統訊號
-    }
+    } catch (e) {}
   };
 
-  ws.onerror = () => {
-    isWsReady = false;
+  fallbackWs.onclose = () => {
+    fallbackReady = false;
     if (modeBadge) {
-      modeBadge.textContent = "🔴 廣播伺服器連線異常，正在重試...";
-      modeBadge.style.color = "#fca5a5";
+      modeBadge.textContent = "🟡 連線中斷重連中...（建議填入 Firebase 金鑰最穩定）";
+      modeBadge.style.color = "#fde047";
     }
-  };
-
-  ws.onclose = () => {
-    isWsReady = false;
-    setTimeout(connectPubSubServer, 2000);
+    setTimeout(connectFallbackRelay, 2500);
   };
 }
 
-connectPubSubServer();
-
-// 同電腦雙分頁測試同步備援
 localChannel.onmessage = (e) => {
   if (e.data.roomId === currentRoomId && e.data.senderId !== myClientId) {
     handleIncomingPacket(e.data);
@@ -67,14 +85,14 @@ function sendPacket(type, payload) {
     payload
   };
   const raw = JSON.stringify(packet);
-  if (ws && isWsReady && ws.readyState === WebSocket.OPEN) {
-    ws.send(raw);
+  if (!useFirebase && fallbackWs && fallbackReady && fallbackWs.readyState === WebSocket.OPEN) {
+    fallbackWs.send(raw);
   }
   localChannel.postMessage(packet);
 }
 
 // ==========================================
-// 隨機謎題生成器（統一由 1988 主持生成並廣播給 2026，確保密碼100%一致）
+// 隨機謎題生成器（每次開局密碼、音符、目標時間都不同）
 // ==========================================
 function generateRandomPuzzleState() {
   const code = `${Math.floor(Math.random() * 9) + 1} - ${Math.floor(Math.random() * 9) + 1} - ${Math.floor(Math.random() * 9) + 1}`;
@@ -89,7 +107,6 @@ function generateRandomPuzzleState() {
   const startMinute = (targetMinute + 30) % 60;
 
   return {
-    stateVersion: Date.now(),
     lockerCode: code,
     lockerUnlocked: false,
     pianoTarget: pianoTarget,
@@ -109,7 +126,7 @@ function generateRandomPuzzleState() {
     ghostState: "safe",
     caughtPlayer: "",
     messages: [
-      { sender: "系統", text: "歡迎來到舊音樂教室！兩邊已連線，請依照上方任務指引合作逃脫！", sys: true }
+      { sender: "系統", text: "歡迎來到舊音樂教室！請依照上方任務指引與另一時空合作逃脫！", sys: true }
     ]
   };
 }
@@ -165,9 +182,7 @@ function playBreathSound(isInhale = true) {
   const bufferSize = audioCtx.sampleRate * duration;
   const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
   const data = buffer.getChannelData(0);
-  for (let i = 0; i < bufferSize; i++) {
-    data[i] = Math.random() * 2 - 1;
-  }
+  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
 
   const noise = audioCtx.createBufferSource();
   noise.buffer = buffer;
@@ -199,11 +214,9 @@ function playHeartbeat(volume = 0.9, muffled = false) {
     const startFreq = muffled ? (idx === 0 ? 95 : 78) : (idx === 0 ? 135 : 105);
     osc.frequency.setValueAtTime(startFreq, now + offset);
     osc.frequency.exponentialRampToValueAtTime(42, now + offset + 0.16);
-
     gain.gain.setValueAtTime(0.01, now + offset);
     gain.gain.exponentialRampToValueAtTime(volume, now + offset + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
-
     osc.connect(gain);
     gain.connect(audioCtx.destination);
     osc.start(now + offset);
@@ -288,7 +301,7 @@ function playTone(freq, duration) {
 }
 
 // ==========================================
-// 房間加入與雙向狀態同步（解決密碼與櫃門不同步問題）
+// 房間加入與雙向同步引擎
 // ==========================================
 window.joinGame = function (era) {
   const nameInput = document.getElementById("player-name").value.trim();
@@ -319,11 +332,21 @@ window.joinGame = function (era) {
   document.getElementById("room-display").textContent = `房號：${currentRoomId}`;
   document.getElementById("player-display").textContent = `玩家：${myName}`;
 
-  applyState(currentState);
-
-  // 進房後連續發送 2 次同步請求，確保無論誰先開房，兩邊的密碼、櫃門狀態與聊天紀錄100%對齊
-  sendPacket("REQUEST_SYNC", { requesterEra: myEra });
-  setTimeout(() => sendPacket("REQUEST_SYNC", { requesterEra: myEra }), 1200);
+  if (useFirebase) {
+    roomRef = ref(db, `rooms/${currentRoomId}`);
+    onValue(roomRef, (snapshot) => {
+      const data = snapshot.val();
+      if (data) {
+        applyState(data);
+      } else {
+        set(roomRef, currentState);
+      }
+    });
+  } else {
+    applyState(currentState);
+    sendPacket("REQUEST_SYNC", { requesterEra: myEra });
+    setTimeout(() => sendPacket("REQUEST_SYNC", { requesterEra: myEra }), 1200);
+  }
 
   pushChat("系統", `${myName} 進入了【${myEra} 時空】`, true);
   startRandomGhostScheduler();
@@ -337,7 +360,6 @@ function handleIncomingPacket(packet) {
     currentState.messages = [...(currentState.messages || []), packet.payload].slice(-45);
     renderChat();
   } else if (packet.type === "REQUEST_SYNC") {
-    // 優先由 1988 端（或已解開進度的一端）把完整謎題與狀態廣播給剛進來的隊友
     if (myEra === "1988" || currentState.knockCount2026 > 0 || currentState.boardCleaned) {
       sendPacket("FULL_SYNC", currentState);
     }
@@ -352,14 +374,24 @@ function handleIncomingPacket(packet) {
 function syncState(patch) {
   currentState = { ...currentState, ...patch };
   applyState(currentState);
-  sendPacket("STATE_PATCH", patch);
+  if (useFirebase && roomRef) {
+    update(roomRef, patch);
+  } else {
+    sendPacket("STATE_PATCH", patch);
+  }
 }
 
 function pushChat(sender, text, sys = false) {
   const msgObj = { sender, text, sys };
-  currentState.messages = [...(currentState.messages || []), msgObj].slice(-45);
+  const updatedMsgs = [...(currentState.messages || []), msgObj].slice(-45);
+  currentState.messages = updatedMsgs;
   renderChat();
-  sendPacket("CHAT_MSG", msgObj);
+
+  if (useFirebase && roomRef) {
+    update(roomRef, { messages: updatedMsgs });
+  } else {
+    sendPacket("CHAT_MSG", msgObj);
+  }
 }
 
 window.resetRoom = function () {
@@ -367,14 +399,19 @@ window.resetRoom = function () {
   fresh.messages = [{ sender: "系統", text: `${myName} 重新隨機生成了一局全新謎題！`, sys: true }];
   currentState = fresh;
   applyState(currentState);
-  sendPacket("FULL_SYNC", currentState);
+
+  if (useFirebase && roomRef) {
+    set(roomRef, currentState);
+  } else {
+    sendPacket("FULL_SYNC", currentState);
+  }
 };
 
 // ==========================================
-// 畫面更新與步驟任務指引更新
+// 畫面更新（包含自動刷新木門/置物櫃/鋼琴彈窗）
 // ==========================================
 function applyState(state) {
-  currentState = state;
+  currentState = { ...currentState, ...state };
 
   document.getElementById("dynamic-locker-code").textContent = currentState.lockerCode;
 
@@ -438,11 +475,13 @@ function applyState(state) {
     rescueBanner.classList.add("hidden");
   }
 
-  // 若雙方正開著置物櫃或鋼琴視窗，狀態一同步立刻刷新彈窗內容
+  // 若雙方正開著「木門」、「置物櫃」或「鋼琴」視窗，狀態同步時立刻自動更新彈窗內容
   const modalTitle = document.getElementById("modal-title");
   const modalBackdrop = document.getElementById("modal-backdrop");
   if (!modalBackdrop.classList.contains("hidden")) {
-    if (modalTitle.textContent.includes("鋼琴")) {
+    if (modalTitle.textContent.includes("教室木門")) {
+      interactDoor();
+    } else if (modalTitle.textContent.includes("鋼琴")) {
       if (currentState.pianoSolved) closeModal();
       else openPianoModal();
     } else if (modalTitle.textContent.includes("置物櫃")) {
@@ -521,7 +560,7 @@ window.interactDoor = function () {
       "🚪 完好的教室木門（1988 視角）",
       ready
         ? "<p>門外傳來三聲沉重的敲門回音！門栓似乎鬆動了，現在可以從內部回敲解鎖。</p>"
-        : "<p>門從外面被鎖住了，需要 2026 廢墟時空的隊友先敲門三下發出暗號。</p>",
+        : `<p>門從外面被鎖住了，需要 2026 廢墟時空的隊友先敲門三下發出暗號（目前 ${currentState.knockCount2026}/3）。</p>`,
       ready
         ? `<button class="primary" onclick="unlockDoor1988()">🔓 回敲並解開門栓</button><button onclick="closeModal()">關閉</button>`
         : `<button onclick="closeModal()">關閉</button>`
@@ -578,7 +617,6 @@ window.cleanBoard = function () {
   closeModal();
 };
 
-// 關卡 3：13 號置物櫃（解鎖後雙方櫃門同步開啟）
 window.interactLocker = function () {
   if (!currentState.lockerUnlocked) {
     showModal(
@@ -685,7 +723,7 @@ window.unlockPiano = function () {
 
 window.pressPianoKey = function (note, freq) {
   playTone(freq, 0.4);
-  sendPacket("PIANO_NOTE", { note, freq });
+  if (!useFirebase) sendPacket("PIANO_NOTE", { note, freq });
 
   const target = currentState.pianoTarget;
   let seq = [...(currentState.pianoInput || []), note];
@@ -863,74 +901,4 @@ window.addEventListener("keyup", (e) => {
 });
 
 setInterval(() => {
-  if (!document.getElementById("game-screen").classList.contains("active")) return;
-
-  if (isHoldingBreath) {
-    oxygen = Math.max(0, oxygen - 1.5);
-    if (oxygen === 0) {
-      stopBreath();
-      if (currentState.ghostState === "danger") {
-        handlePlayerCaught("憋氣太久忍不住大口喘氣，被怨靈發現了！");
-      }
-    }
-  } else {
-    oxygen = Math.min(100, oxygen + 2.2);
-    if (currentState.ghostState === "danger" && !currentState.caughtPlayer) {
-      handlePlayerCaught("沒有屏住呼吸，被門外的怨靈發現了！");
-    }
-  }
-  document.getElementById("oxygen-bar").style.width = `${oxygen}%`;
-}, 100);
-
-function handlePlayerCaught(reason) {
-  playJumpscareSound();
-  syncState({ caughtPlayer: myName, ghostState: "safe" });
-  pushChat("系統", `😱 ${myName} ${reason}`, true);
-  setTimeout(() => {
-    if (currentState.caughtPlayer === myName) {
-      syncState({ caughtPlayer: "" });
-    }
-  }, 6000);
-}
-
-window.rescueTeammate = function () {
-  playKnockSound();
-  syncState({ caughtPlayer: "" });
-  pushChat("系統", `🔨 ${myName} 敲擊鐵櫃引開了怨靈，成功救出隊友！`, true);
-};
-
-// ==========================================
-// 聊天室、手電筒游標與彈窗工具
-// ==========================================
-window.handleChatSubmit = function (e) {
-  e.preventDefault();
-  const input = document.getElementById("chat-input");
-  const text = input.value.trim();
-  if (!text) return;
-  pushChat(`[${myEra}] ${myName}`, text, false);
-  input.value = "";
-};
-
-window.sendQuickChat = function (text) {
-  pushChat(`[${myEra}] ${myName}`, text, false);
-};
-
-document.getElementById("scene-container").addEventListener("mousemove", (e) => {
-  const rect = e.currentTarget.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
-  const mask = document.getElementById("flashlight-mask");
-  mask.style.setProperty("--mx", `${x}px`);
-  mask.style.setProperty("--my", `${y}px`);
-});
-
-function showModal(title, bodyHtml, actionsHtml = `<button onclick="closeModal()">關閉</button>`) {
-  document.getElementById("modal-title").textContent = title;
-  document.getElementById("modal-body").innerHTML = bodyHtml;
-  document.getElementById("modal-actions").innerHTML = actionsHtml;
-  document.getElementById("modal-backdrop").classList.remove("hidden");
-}
-
-window.closeModal = function () {
-  document.getElementById("modal-backdrop").classList.add("hidden");
-};
+  if (!document.getElementById("game-screen").classList.
