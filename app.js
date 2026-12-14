@@ -703,8 +703,8 @@ function unlockPiano() {
 }
 
 function pressPianoKey(note, freq) {
-  playTone(freq, 0.4);
-  sendPacket("PIANO_NOTE", { note, freq });
+  playTone(freq, 0.45);
+  sendPacket("PIANO_NOTE", { note, freq, nonce: Math.random() });
 
   const target = currentState.pianoTarget;
   let seq = [...(currentState.pianoInput || []), note];
@@ -721,8 +721,13 @@ function pressPianoKey(note, freq) {
 
   if (seq.length === 4) {
     playSolveChime();
-    syncState({ pianoInput: seq, pianoSolved: true });
+    currentState.pianoInput = seq;
+    currentState.pianoSolved = true;
+    applyState(currentState);
     pushChat("系統", "🎶 悠揚的旋律在兩個時空同時響起！牆上的機械校鐘開始轉動了！", true);
+    // 連續發送兩次完整狀態確保 2026 100% 收到 pianoSolved: true
+    sendPacket("FULL_SYNC", currentState);
+    setTimeout(() => sendPacket("FULL_SYNC", currentState), 400);
     closeModal();
     return;
   }
