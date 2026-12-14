@@ -1,10 +1,10 @@
 // ==========================================
-// [v2026-FINAL] 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
+// [v2026-VICTORY-SYNC] 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
 // ==========================================
 let mqttClient = null;
 let isConnected = false;
 const myClientId = "yzu_" + Math.random().toString(36).substring(2, 10);
-const localChannel = new BroadcastChannel("escape_1988_v2026_final");
+const localChannel = new BroadcastChannel("escape_1988_v2026_victory");
 
 const modeBadge = document.getElementById("sync-mode-badge");
 const chatHeader = document.querySelector(".chat-header");
@@ -28,12 +28,12 @@ function logNetDebug(msg, color = "#86efac") {
 
 function initMqttBroker() {
   if (typeof mqtt === "undefined") {
-    logNetDebug("🔴 [v2026-FINAL] 錯誤：index.html 未載入 mqtt.min.js！", "#fca5a5");
+    logNetDebug("🔴 錯誤：index.html 未載入 mqtt.min.js！", "#fca5a5");
     return;
   }
 
   const url = BROKERS[brokerIndex];
-  logNetDebug(`🟡 [v2026-FINAL] 嘗試連線至伺服器 (${brokerIndex + 1}/3)...`, "#fde047");
+  logNetDebug(`🟡 嘗試連線至伺服器 (${brokerIndex + 1}/3)...`, "#fde047");
 
   mqttClient = mqtt.connect(url, {
     clientId: myClientId,
@@ -44,7 +44,7 @@ function initMqttBroker() {
 
   mqttClient.on("connect", () => {
     isConnected = true;
-    logNetDebug(`🟢 [v2026-FINAL] 已連線 (${brokerIndex + 1}/3)！跨裝置即時互通就緒`, "#86efac");
+    logNetDebug(`🟢 已連線 (${brokerIndex + 1}/3)！跨裝置即時互通就緒`, "#86efac");
     if (currentRoomId) {
       subscribeRoomTopic(currentRoomId);
     }
@@ -80,7 +80,7 @@ function tryNextBroker() {
 
 function subscribeRoomTopic(roomId) {
   if (!mqttClient || !isConnected) return;
-  const topic = `yzu/escape1988/v2026final/room/${roomId}`;
+  const topic = `yzu/escape1988/v2026victory/room/${roomId}`;
   mqttClient.subscribe(topic, (err) => {
     if (!err) {
       sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
@@ -106,7 +106,7 @@ function sendPacket(type, payload) {
   };
   const raw = JSON.stringify(packet);
   if (mqttClient && isConnected) {
-    const topic = `yzu/escape1988/v2026final/room/${currentRoomId}`;
+    const topic = `yzu/escape1988/v2026victory/room/${currentRoomId}`;
     mqttClient.publish(topic, raw);
   }
   localChannel.postMessage(packet);
@@ -397,6 +397,18 @@ function handleIncomingPacket(packet) {
   } else if (packet.type === "STATE_PATCH") {
     currentState = { ...currentState, ...packet.payload };
     applyState(currentState);
+  } else if (packet.type === "GAME_ESCAPED") {
+    // 收到專屬通關廣播時，強制開啟全螢幕通關畫面（1988 與 2026 必跳出）
+    const keep1988 = myEra === "1988" ? myName : (packet.payload.player1988 || currentState.player1988);
+    const keep2026 = myEra === "2026" ? myName : (packet.payload.player2026 || currentState.player2026);
+    currentState = {
+      ...currentState,
+      ...packet.payload,
+      player1988: keep1988,
+      player2026: keep2026,
+      escaped: true
+    };
+    applyState(currentState);
   } else if (packet.type === "PIANO_NOTE") {
     playTone(packet.payload.freq, 0.45);
   } else if (packet.type === "KNOCK_SOUND") {
@@ -430,8 +442,39 @@ function resetRoom() {
 }
 
 // ==========================================
-// 5. 畫面與通關結算更新
+// 5. 畫面與雙時空全螢幕通關結算更新
 // ==========================================
+function showVictoryScreen() {
+  closeModal();
+  const victoryOverlay = document.getElementById("victory-overlay");
+  if (!victoryOverlay) return;
+
+  const p1988 = currentState.player1988 || (myEra === "1988" ? myName : "1988 過去線玩家");
+  const p2026 = currentState.player2026 || (myEra === "2026" ? myName : "2026 現代線玩家");
+  const th = String(currentState.targetHour).padStart(2, "0");
+  const tm = String(currentState.targetMinute).padStart(2, "0");
+
+  document.getElementById("vic-players").textContent = `${p1988} (1988) × ${p2026} (2026)`;
+  document.getElementById("vic-code").textContent = currentState.lockerCode;
+  document.getElementById("vic-piano").textContent = (currentState.pianoTarget || []).join(" → ");
+  document.getElementById("vic-clock").textContent = `${th} : ${tm}`;
+
+  victoryOverlay.classList.remove("hidden");
+  victoryOverlay.style.display = "flex";
+
+  if (!victoryChimePlayed) {
+    victoryChimePlayed = true;
+    playSolveChime();
+  }
+}
+
+function hideVictoryScreen() {
+  const victoryOverlay = document.getElementById("victory-overlay");
+  if (!victoryOverlay) return;
+  victoryOverlay.classList.add("hidden");
+  victoryOverlay.style.display = "none";
+}
+
 function applyState(state) {
   currentState = { ...currentState, ...state };
 
@@ -512,27 +555,10 @@ function applyState(state) {
     }
   }
 
-  // 全螢幕黎明通關畫面顯示與隱藏控制
-  const victoryOverlay = document.getElementById("victory-overlay");
   if (currentState.escaped) {
-    closeModal();
-    const p1988 = currentState.player1988 || (myEra === "1988" ? myName : "過去線探索者");
-    const p2026 = currentState.player2026 || (myEra === "2026" ? myName : "現代線探索者");
-    const th = String(currentState.targetHour).padStart(2, "0");
-    const tm = String(currentState.targetMinute).padStart(2, "0");
-
-    document.getElementById("vic-players").textContent = `${p1988} (1988) × ${p2026} (2026)`;
-    document.getElementById("vic-code").textContent = currentState.lockerCode;
-    document.getElementById("vic-piano").textContent = (currentState.pianoTarget || []).join(" → ");
-    document.getElementById("vic-clock").textContent = `${th} : ${tm}`;
-
-    victoryOverlay.classList.remove("hidden");
-    if (!victoryChimePlayed) {
-      victoryChimePlayed = true;
-      playSolveChime();
-    }
+    showVictoryScreen();
   } else {
-    victoryOverlay.classList.add("hidden");
+    hideVictoryScreen();
   }
 }
 
@@ -856,8 +882,21 @@ function adjustClock(type) {
     openClockModal();
   } else {
     pushChat("系統", "🌅 校鐘歸零！教室木門在晨光中敞開，成功逃出舊校舍！", true);
-    sendPacket("FULL_SYNC", currentState);
-    setTimeout(() => sendPacket("FULL_SYNC", currentState), 350);
+    const victoryPayload = {
+      clockHour: h,
+      clockMinute: m,
+      escaped: true,
+      player1988: currentState.player1988,
+      player2026: currentState.player2026,
+      lockerCode: currentState.lockerCode,
+      pianoTarget: currentState.pianoTarget,
+      targetHour: currentState.targetHour,
+      targetMinute: currentState.targetMinute
+    };
+    // 連續發送三次專屬通關廣播，確保 1988 與 2026 兩邊 100% 同時彈出通關畫面
+    sendPacket("GAME_ESCAPED", victoryPayload);
+    setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 300);
+    setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 800);
   }
 }
 
