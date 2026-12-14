@@ -25,40 +25,62 @@
     <p id="caught-subtext">視線受干擾 6 秒，或等待隊友敲擊鐵櫃救援！</p>
   </div>
 
-  <!-- 全螢幕電影級通關畫面 -->
+  <!-- 全螢幕電影級結局故事與破關檔案 -->
   <div id="victory-overlay" class="hidden">
+    <div class="dawn-rays"></div>
     <div class="victory-card">
-      <div class="victory-badge">🌅 DAWN BREAKS · 時空裂縫已閉合</div>
-      <h1>1988 舊校舍檔案：成功逃脫！</h1>
-      <p class="victory-story">
-        午夜的機械校鐘發出最後一聲清脆鐘響，1988 年的記憶底片與 2026 年的廢墟塵埃在晨光中交會。<br />
-        教室木門緩緩敞開，你們成功打破了橫跨三十八年的時空輪迴！
-      </p>
+      <div class="victory-header">
+        <span class="victory-badge">🌅 TRUE ENDING · 1988.11.01 06:00 AM</span>
+        <div class="archive-stamp">檔案解密完成</div>
+      </div>
 
+      <h1>《未寄出的畢業演奏曲》</h1>
+      <p class="victory-subtitle">—— 舊藝能大樓 3F 時空輪迴終章 ——</p>
+
+      <!-- 雙生時空記憶相片對照 -->
+      <div class="twin-photos">
+        <div class="photo-frame frame-1988">
+          <div class="photo-tag">FILM · 1988 記憶底片</div>
+          <div class="photo-scene">🎹 暖陽灑落的完好琴房</div>
+          <div class="photo-player" id="vic-p1988">1988 演奏者</div>
+        </div>
+        <div class="photo-link">✨</div>
+        <div class="photo-frame frame-2026">
+          <div class="photo-tag">REC · 2026 廢墟鏡頭</div>
+          <div class="photo-scene">🚪 晨光穿透的敞開木門</div>
+          <div class="photo-player" id="vic-p2026">2026 探索者</div>
+        </div>
+      </div>
+
+      <!-- 結局故事敘事區 -->
+      <div class="story-scroll-box">
+        <p id="victory-story-text" class="victory-story"></p>
+      </div>
+
+      <!-- 本局破關檔案紀錄 -->
       <div class="victory-summary">
-        <h3>📜 本局雙生時空破關檔案</h3>
         <div class="summary-grid">
           <div class="summary-item">
-            <span class="label">協力逃脫者</span>
-            <strong id="vic-players">1988 × 2026</strong>
-          </div>
-          <div class="summary-item">
-            <span class="label">置物櫃密碼</span>
+            <span class="label">🔐 社團置物櫃密碼</span>
             <strong id="vic-code">--</strong>
           </div>
           <div class="summary-item">
-            <span class="label">鎮魂鋼琴旋律</span>
+            <span class="label">🎶 鎮魂鋼琴旋律</span>
             <strong id="vic-piano">--</strong>
           </div>
           <div class="summary-item">
-            <span class="label">最終校準時刻</span>
+            <span class="label">🕰️ 時空重合時刻</span>
             <strong id="vic-clock">--</strong>
+          </div>
+          <div class="summary-item">
+            <span class="label">📂 結案狀態</span>
+            <strong style="color:#86efac;">執念消散・全員生還</strong>
           </div>
         </div>
       </div>
 
       <div class="victory-actions">
-        <button class="btn-victory-restart" onclick="resetRoom()">🔄 開啟下一局全新隨機挑戰</button>
+        <button class="btn-victory-restart" onclick="resetRoom()">🔄 重啟時空裂縫（開啟下一局隨機謎題）</button>
       </div>
     </div>
   </div>
@@ -90,7 +112,7 @@
           <small>冷藍數位相機＋手電筒風格｜負責敲門、擦拭黑板、撥動【分針】</small>
         </button>
       </div>
-      <div id="sync-mode-badge" class="mode-badge">🟡 [v2026-FINAL] 正在啟動三通道即時連線...</div>
+      <div id="sync-mode-badge" class="mode-badge">🟡 正在啟動三通道即時連線...</div>
     </div>
   </div>
 
@@ -186,7 +208,7 @@
       </div>
 
       <aside class="chat-panel">
-        <div class="chat-header">📻 [v2026-FINAL] 跨時空無線電</div>
+        <div class="chat-header">📻 跨時空無線電</div>
         <div id="chat-messages" class="chat-messages"></div>
         <div class="quick-phrases">
           <button onclick="sendQuickChat('我這邊解開了，換你操作！')">換你操作！</button>
@@ -218,6 +240,6 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js"><\/script>');
     }
   </script>
-  <script src="app.js?v=2026victory"></script>
+  <script src="app.js?v=2026story"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 // ==========================================
-// [v2026-VICTORY-SYNC] 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
+// [v2026-STORY] 1. 三伺服器自動切換 MQTT 跨裝置即時連線引擎
 // ==========================================
 let mqttClient = null;
 let isConnected = false;
 const myClientId = "yzu_" + Math.random().toString(36).substring(2, 10);
-const localChannel = new BroadcastChannel("escape_1988_v2026_victory");
+const localChannel = new BroadcastChannel("escape_1988_v2026_story");
 
 const modeBadge = document.getElementById("sync-mode-badge");
 const chatHeader = document.querySelector(".chat-header");
@@ -80,7 +80,7 @@ function tryNextBroker() {
 
 function subscribeRoomTopic(roomId) {
   if (!mqttClient || !isConnected) return;
-  const topic = `yzu/escape1988/v2026victory/room/${roomId}`;
+  const topic = `yzu/escape1988/v2026story/room/${roomId}`;
   mqttClient.subscribe(topic, (err) => {
     if (!err) {
       sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
@@ -106,7 +106,7 @@ function sendPacket(type, payload) {
   };
   const raw = JSON.stringify(packet);
   if (mqttClient && isConnected) {
-    const topic = `yzu/escape1988/v2026victory/room/${currentRoomId}`;
+    const topic = `yzu/escape1988/v2026story/room/${currentRoomId}`;
     mqttClient.publish(topic, raw);
   }
   localChannel.postMessage(packet);
@@ -159,7 +159,8 @@ let myName = "";
 let myEra = "1988";
 let currentRoomId = "";
 let randomGhostInterval = null;
-let victoryChimePlayed = false;
+let victoryShown = false;
+let storyTypeTimer = null;
 
 // ==========================================
 // 3. 恐怖遊戲音效引擎（自動解鎖 AudioContext）
@@ -398,7 +399,6 @@ function handleIncomingPacket(packet) {
     currentState = { ...currentState, ...packet.payload };
     applyState(currentState);
   } else if (packet.type === "GAME_ESCAPED") {
-    // 收到專屬通關廣播時，強制開啟全螢幕通關畫面（1988 與 2026 必跳出）
     const keep1988 = myEra === "1988" ? myName : (packet.payload.player1988 || currentState.player1988);
     const keep2026 = myEra === "2026" ? myName : (packet.payload.player2026 || currentState.player2026);
     currentState = {
@@ -434,7 +434,8 @@ function resetRoom() {
   fresh.player1988 = currentState.player1988;
   fresh.player2026 = currentState.player2026;
   fresh.messages = [{ sender: "系統", text: `${myName} 重新隨機生成了一局全新謎題！`, sys: true }];
-  victoryChimePlayed = false;
+  victoryShown = false;
+  clearInterval(storyTypeTimer);
   currentState = fresh;
   applyState(currentState);
   sendPacket("FULL_SYNC", currentState);
@@ -442,29 +443,48 @@ function resetRoom() {
 }
 
 // ==========================================
-// 5. 畫面與雙時空全螢幕通關結算更新
+// 5. 雙時空結局故事劇場與通關結算
 // ==========================================
 function showVictoryScreen() {
   closeModal();
   const victoryOverlay = document.getElementById("victory-overlay");
   if (!victoryOverlay) return;
 
-  const p1988 = currentState.player1988 || (myEra === "1988" ? myName : "1988 過去線玩家");
-  const p2026 = currentState.player2026 || (myEra === "2026" ? myName : "2026 現代線玩家");
+  const p1988 = currentState.player1988 || (myEra === "1988" ? myName : "1988 過去線學生");
+  const p2026 = currentState.player2026 || (myEra === "2026" ? myName : "2026 廢墟探索者");
   const th = String(currentState.targetHour).padStart(2, "0");
   const tm = String(currentState.targetMinute).padStart(2, "0");
+  const melody = (currentState.pianoTarget || []).join(" → ");
 
-  document.getElementById("vic-players").textContent = `${p1988} (1988) × ${p2026} (2026)`;
+  document.getElementById("vic-p1988").textContent = p1988;
+  document.getElementById("vic-p2026").textContent = p2026;
   document.getElementById("vic-code").textContent = currentState.lockerCode;
-  document.getElementById("vic-piano").textContent = (currentState.pianoTarget || []).join(" → ");
+  document.getElementById("vic-piano").textContent = melody;
   document.getElementById("vic-clock").textContent = `${th} : ${tm}`;
 
   victoryOverlay.classList.remove("hidden");
   victoryOverlay.style.display = "flex";
 
-  if (!victoryChimePlayed) {
-    victoryChimePlayed = true;
+  if (!victoryShown) {
+    victoryShown = true;
     playSolveChime();
+
+    const fullStory =
+      `1988 年 10 月 31 日深夜，舊音樂社社長「${p1988}」為了錄製畢業紀念曲，獨自受困在門栓卡死的教室裡，時間自此凍結在午夜前兩分鐘；而走廊外徘徊的腳步聲，正是他尋找未完成旋律的執念。\n` +
+      `三十八年後的 2026 年，探險者「${p2026}」透過探測鏡頭與無線電跨越時空，替他拂去布幕塵埃、找回生鏽鑰匙，並指引「${p1988}」彈奏出最後四個音符【${melody}】。\n` +
+      `當機械校鐘的時針與分針在【${th} : ${tm}】完美重合，門外的腳步聲化作一陣溫柔的晨風——兩扇大門同時向著 1988 年 11 月 1 日的黎明敞開。`;
+
+    const storyEl = document.getElementById("victory-story-text");
+    storyEl.textContent = "";
+    let idx = 0;
+    clearInterval(storyTypeTimer);
+    storyTypeTimer = setInterval(() => {
+      storyEl.textContent += fullStory[idx];
+      idx++;
+      if (idx >= fullStory.length) {
+        clearInterval(storyTypeTimer);
+      }
+    }, 28);
   }
 }
 
@@ -893,7 +913,6 @@ function adjustClock(type) {
       targetHour: currentState.targetHour,
       targetMinute: currentState.targetMinute
     };
-    // 連續發送三次專屬通關廣播，確保 1988 與 2026 兩邊 100% 同時彈出通關畫面
     sendPacket("GAME_ESCAPED", victoryPayload);
     setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 300);
     setTimeout(() => sendPacket("GAME_ESCAPED", victoryPayload), 800);

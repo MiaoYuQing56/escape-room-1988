@@ -38,7 +38,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  pointer-events: none; /* 不阻擋玩家操作或按空白鍵 */
+  pointer-events: none;
   animation: warningPulse 0.6s infinite alternate;
 }
 
@@ -328,7 +328,6 @@ body.ghost-danger .scene-container {
   overflow: hidden;
 }
 
-/* 【1988 過去線風格】：復古泛黃底片、溫暖木造教室、懷舊暗角、明體字 */
 .scene-1988 {
   background:
     repeating-linear-gradient(90deg, rgba(120, 53, 15, 0.08) 0px, rgba(120, 53, 15, 0.08) 2px, transparent 2px, transparent 40px),
@@ -358,7 +357,6 @@ body.ghost-danger .scene-container {
   z-index: 4;
 }
 
-/* 【2026 現代廢墟線風格】：冷藍高對比、數位探測鏡頭、等寬科技字、手電筒光圈 */
 .scene-2026 {
   font-family: "Consolas", "Noto Sans TC", monospace;
   background:
@@ -667,4 +665,238 @@ body.ghost-danger .scene-container {
 }
 .piano-keys button:active {
   background: #fde047;
+}
+
+/* ==========================================
+   全螢幕電影級結局故事與雙生檔案結算畫面
+   ========================================== */
+#victory-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: radial-gradient(circle at 50% 15%, rgba(251, 191, 36, 0.42), rgba(15, 23, 42, 0.97) 68%);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  overflow-y: auto;
+  animation: dawnReveal 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#victory-overlay.hidden {
+  display: none !important;
+}
+
+.dawn-rays {
+  position: fixed;
+  top: -30%;
+  left: 50%;
+  width: 900px;
+  height: 900px;
+  transform: translateX(-50%);
+  background: conic-gradient(from 180deg, transparent 0deg, rgba(253, 224, 71, 0.12) 20deg, transparent 40deg, rgba(251, 191, 36, 0.1) 65deg, transparent 90deg);
+  pointer-events: none;
+  animation: rotateRays 28s linear infinite;
+}
+
+@keyframes rotateRays {
+  from { transform: translateX(-50%) rotate(0deg); }
+  to { transform: translateX(-50%) rotate(360deg); }
+}
+
+@keyframes dawnReveal {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.victory-card {
+  position: relative;
+  max-width: 680px;
+  width: 100%;
+  background: linear-gradient(160deg, rgba(36, 29, 24, 0.96), rgba(15, 23, 42, 0.98));
+  border: 1.5px solid rgba(251, 191, 36, 0.75);
+  border-radius: 20px;
+  padding: 28px 30px;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85), 0 0 50px rgba(251, 191, 36, 0.25);
+  color: #fef3c7;
+}
+
+.victory-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.victory-badge {
+  padding: 5px 14px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  border-radius: 999px;
+  color: #fde047;
+  font-size: 0.8rem;
+  font-weight: bold;
+  letter-spacing: 0.8px;
+}
+
+.archive-stamp {
+  padding: 4px 12px;
+  border: 2px solid #f87171;
+  color: #fca5a5;
+  font-size: 0.78rem;
+  font-weight: bold;
+  letter-spacing: 2px;
+  border-radius: 4px;
+  transform: rotate(-3deg);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.victory-card h1 {
+  font-size: 1.85rem;
+  color: #ffffff;
+  text-shadow: 0 0 20px rgba(251, 191, 36, 0.65);
+  margin-bottom: 4px;
+}
+
+.victory-subtitle {
+  font-size: 0.9rem;
+  color: #fcd34d;
+  letter-spacing: 2px;
+  margin-bottom: 18px;
+}
+
+.twin-photos {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.photo-frame {
+  flex: 1;
+  padding: 12px 14px;
+  border-radius: 12px;
+  text-align: left;
+  transition: transform 0.2s ease;
+}
+
+.frame-1988 {
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.45), rgba(69, 26, 3, 0.65));
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  transform: rotate(-1.2deg);
+}
+
+.frame-2026 {
+  background: linear-gradient(135deg, rgba(12, 74, 110, 0.45), rgba(15, 23, 42, 0.75));
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  transform: rotate(1.2deg);
+}
+
+.photo-tag {
+  font-size: 0.72rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+  opacity: 0.85;
+  margin-bottom: 4px;
+}
+
+.frame-1988 .photo-tag { color: #fde047; }
+.frame-2026 .photo-tag { color: #7dd3fc; }
+
+.photo-scene {
+  font-size: 0.92rem;
+  color: #f3f4f6;
+  margin-bottom: 6px;
+}
+
+.photo-player {
+  font-size: 1.05rem;
+  font-weight: bold;
+  color: #ffffff;
+}
+
+.photo-link {
+  font-size: 1.4rem;
+  filter: drop-shadow(0 0 8px #fde047);
+}
+
+.story-scroll-box {
+  background: rgba(0, 0, 0, 0.48);
+  border-left: 3px solid #fbbf24;
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  text-align: left;
+}
+
+.victory-story {
+  font-size: 0.94rem;
+  line-height: 1.78;
+  color: #f3f4f6;
+  margin: 0;
+  min-height: 96px;
+  white-space: pre-line;
+}
+
+.victory-summary {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 20px;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.summary-item {
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summary-item .label {
+  font-size: 0.76rem;
+  color: #9ca3af;
+}
+
+.summary-item strong {
+  font-size: 0.98rem;
+  color: #fbbf24;
+}
+
+.btn-victory-restart {
+  width: 100%;
+  background: linear-gradient(135deg, #fbbf24, #d97706);
+  color: #111827;
+  border: none;
+  padding: 13px 24px;
+  font-size: 1.02rem;
+  font-weight: bold;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 6px 22px rgba(245, 158, 11, 0.45);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-victory-restart:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px rgba(245, 158, 11, 0.65);
+}
+
+@media (max-width: 600px) {
+  .twin-photos { flex-direction: column; }
+  .photo-link { transform: rotate(90deg); }
+  .summary-grid { grid-template-columns: 1fr; }
 }
