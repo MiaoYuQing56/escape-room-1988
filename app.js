@@ -1,5 +1,5 @@
 // ==========================================
-// 步驟一：穩定版 MQTT 跨裝置即時雙向通道（支援手機/筆電/不同網路秒傳）
+// 步驟一：三伺服器自動切換 MQTT 連線 + 真實錯誤診斷
 // ==========================================
 let mqttClient = null;
 let isConnected = false;
@@ -9,37 +9,59 @@ const localChannel = new BroadcastChannel("escape_1988_mqtt_backup");
 const modeBadge = document.getElementById("sync-mode-badge");
 const chatHeader = document.querySelector(".chat-header");
 
+// 依序嘗試三個全球公開 MQTT WebSocket 伺服器（包含標準 443 加密埠，避免學校/手機擋埠）
+const BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://test.mosquitto.org:8081/mqtt"
+];
+let brokerIndex = 0;
+
+function logNetDebug(msg) {
+  console.log("[連線診斷]", msg);
+  if (modeBadge) modeBadge.textContent = msg;
+  if (chatHeader) chatHeader.textContent = `📻 ${msg}`;
+}
+
 function initMqttBroker() {
-  // 連接全球高穩定公開 MQTT WebSocket 伺服器
-  mqttClient = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+  if (typeof mqtt === "undefined") {
+    logNetDebug("🔴 錯誤：index.html 未載入 mqtt.min.js！");
+    return;
+  }
+
+  const url = BROKERS[brokerIndex];
+  logNetDebug(`🟡 嘗試連線至伺服器 (${brokerIndex + 1}/3)...`);
+
+  mqttClient = mqtt.connect(url, {
     clientId: myClientId,
     clean: true,
-    reconnectPeriod: 2000
+    connectTimeout: 5000,
+    reconnectPeriod: 0 // 失敗時由我們手動切換下一個伺服器
   });
 
   mqttClient.on("connect", () => {
     isConnected = true;
-    if (modeBadge) {
-      modeBadge.textContent = "🟢 雲端即時通訊伺服器已連線（跨裝置聊天室就緒）";
-      modeBadge.style.color = "#86efac";
-    }
-    if (chatHeader) {
-      chatHeader.textContent = "📻 跨時空無線電（🟢 已連線）";
-    }
-    // 如果已經在房間裡，自動訂閱該房間頻道
+    logNetDebug(`🟢 已連線 (${brokerIndex + 1}/3)！雙向通訊就緒`);
     if (currentRoomId) {
       subscribeRoomTopic(currentRoomId);
     }
   });
 
-  mqttClient.on("reconnect", () => {
-    if (chatHeader) chatHeader.textContent = "📻 跨時空無線電（🟡 重新連線中...）";
+  mqttClient.on("error", (err) => {
+    logNetDebug(`🔴 伺服器 ${brokerIndex + 1} 失敗：${err.message || "連線被擋"}`);
+    mqttClient.end(true);
+    tryNextBroker();
+  });
+
+  mqttClient.on("close", () => {
+    if (!isConnected) {
+      tryNextBroker();
+    }
   });
 
   mqttClient.on("message", (topic, messageBuffer) => {
     try {
       const data = JSON.parse(messageBuffer.toString());
-      // 忽略自己發出去的訊息，只接收隊友傳來的
       if (data.senderId === myClientId) return;
       handleIncomingPacket(data);
     } catch (e) {
@@ -48,19 +70,25 @@ function initMqttBroker() {
   });
 }
 
+function tryNextBroker() {
+  isConnected = false;
+  brokerIndex = (brokerIndex + 1) % BROKERS.length;
+  setTimeout(initMqttBroker, 1500);
+}
+
 function subscribeRoomTopic(roomId) {
   if (!mqttClient || !isConnected) return;
   const topic = `yzu/escape1988/room/${roomId}`;
   mqttClient.subscribe(topic, (err) => {
     if (!err) {
-      // 訂閱成功後，發送進房廣播並向隊友要歷史紀錄
       sendPacket("PLAYER_JOINED", { name: myName, era: myEra });
       sendPacket("REQUEST_SYNC", {});
+    } else {
+      logNetDebug(`🔴 訂閱房號失敗：${err.message}`);
     }
   });
 }
 
-// 啟動 MQTT 連線
 initMqttBroker();
 
 // 同電腦雙分頁備援
