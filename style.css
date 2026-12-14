@@ -1,0 +1,530 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: "Noto Serif TC", "Microsoft JhengHei", serif;
+}
+
+body {
+  background-color: #0b0c0e;
+  color: #e5e5e5;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* 老電視掃描線質感 */
+.crt-overlay {
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%);
+  background-size: 100% 4px;
+  pointer-events: none;
+  z-index: 900;
+}
+
+/* 憋氣時的閉眼暗角特效 */
+body.holding-breath::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, rgba(0, 0, 0, 0.45) 15%, rgba(0, 0, 0, 0.97) 75%);
+  pointer-events: none;
+  z-index: 850;
+}
+
+/* 怨靈靠近紅光閃爍 */
+body.ghost-danger .scene-container {
+  box-shadow: inset 0 0 80px rgba(220, 38, 38, 0.65);
+  animation: pulseRed 1s infinite alternate;
+}
+
+@keyframes pulseRed {
+  from { box-shadow: inset 0 0 40px rgba(185, 28, 28, 0.3); }
+  to { box-shadow: inset 0 0 110px rgba(220, 38, 38, 0.85); }
+}
+
+/* 被鬼抓到時的螢幕雜訊干擾 */
+#jumpscare-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 0, 0, 0.92);
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #ef4444;
+}
+.caught-text {
+  font-size: 2.2rem;
+  font-weight: bold;
+  letter-spacing: 4px;
+  animation: shake 0.15s infinite;
+}
+@keyframes shake {
+  0% { transform: translate(2px, -2px); }
+  50% { transform: translate(-3px, 2px); }
+  100% { transform: translate(1px, -1px); }
+}
+
+/* 畫面切換 */
+.screen {
+  display: none;
+  height: 100vh;
+  width: 100vw;
+}
+.screen.active {
+  display: flex;
+}
+
+/* 大廳樣式 */
+#lobby-screen {
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, #1f1c18 0%, #09090b 100%);
+}
+.lobby-card {
+  background: rgba(24, 24, 27, 0.95);
+  border: 1px solid #3f3f46;
+  padding: 32px;
+  border-radius: 12px;
+  width: 90%;
+  max-width: 540px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+}
+.tag {
+  font-size: 0.8rem;
+  color: #a1a1aa;
+  margin-bottom: 8px;
+}
+.lobby-card h1 {
+  font-size: 1.8rem;
+  color: #f4f4f5;
+  margin-bottom: 6px;
+}
+.subtitle {
+  font-size: 0.92rem;
+  color: #a1a1aa;
+  margin-bottom: 22px;
+}
+.form-group {
+  margin-bottom: 14px;
+}
+.form-group label {
+  display: block;
+  font-size: 0.85rem;
+  color: #d4d4d8;
+  margin-bottom: 5px;
+}
+.form-group input {
+  width: 100%;
+  padding: 10px 12px;
+  background: #09090b;
+  border: 1px solid #52525b;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 1rem;
+}
+.role-select {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 20px;
+}
+.btn-role {
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid #52525b;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.15s, border-color 0.15s;
+}
+.btn-role:hover {
+  transform: translateY(-2px);
+}
+.role-1988 {
+  background: #2b2116;
+  color: #fde68a;
+  border-color: #b45309;
+}
+.role-2026 {
+  background: #111c2b;
+  color: #bae6fd;
+  border-color: #0284c7;
+}
+.btn-role .era {
+  display: block;
+  font-weight: bold;
+  font-size: 1rem;
+  margin-bottom: 6px;
+}
+.btn-role small {
+  font-size: 0.78rem;
+  opacity: 0.85;
+  line-height: 1.3;
+  display: block;
+}
+.mode-badge {
+  margin-top: 16px;
+  font-size: 0.78rem;
+  text-align: center;
+  color: #9ca3af;
+}
+
+/* 遊戲主介面 */
+#game-screen {
+  flex-direction: column;
+}
+.top-bar {
+  height: 48px;
+  background: #121215;
+  border-bottom: 1px solid #27272a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-size: 0.88rem;
+  z-index: 20;
+}
+.status-left, .status-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.badge {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-weight: bold;
+}
+.badge.era-1988 { background: #78350f; color: #fef3c7; }
+.badge.era-2026 { background: #0c4a6e; color: #e0f2fe; }
+
+#ghost-status.safe { color: #86efac; }
+#ghost-status.warning { color: #fde047; font-weight: bold; }
+#ghost-status.danger { color: #f87171; font-weight: bold; animation: blink 0.5s infinite; }
+@keyframes blink { 50% { opacity: 0.3; } }
+
+.btn-small {
+  background: #27272a;
+  color: #e4e4e7;
+  border: 1px solid #3f3f46;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.btn-small.danger { border-color: #7f1d1d; color: #fca5a5; }
+
+.rescue-banner {
+  background: #7f1d1d;
+  color: #fff;
+  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  z-index: 30;
+}
+.rescue-banner button {
+  background: #fef08a;
+  color: #000;
+  border: none;
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.main-layout {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+/* 教室場景區 */
+.scene-container {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  transition: filter 0.4s;
+}
+/* 1988 過去線暖黃色調（可替換為 background-image: url('images/room1988.jpg')） */
+.scene-1988 {
+  background: radial-gradient(circle at 50% 35%, #4a3723 0%, #1c140d 85%);
+}
+/* 2026 廢墟線冷藍色調（可替換為 background-image: url('images/room2026.jpg')） */
+.scene-2026 {
+  background: radial-gradient(circle at 50% 35%, #172536 0%, #070b10 85%);
+}
+
+/* 2026 專屬滑鼠手電筒遮罩 */
+#flashlight-mask {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle 170px at var(--mx, 50%) var(--my, 50%), transparent 0%, rgba(0, 0, 0, 0.92) 100%);
+  z-index: 5;
+}
+.scene-2026 #flashlight-mask {
+  display: block;
+}
+
+/* 場景可點擊物件熱區 */
+.hotspot {
+  position: absolute;
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+  padding: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: border-color 0.2s, background 0.2s;
+  z-index: 2;
+}
+.hotspot:hover {
+  border-color: #fbbf24;
+  background: rgba(255, 255, 255, 0.08);
+}
+.hotspot-label {
+  font-weight: bold;
+  font-size: 0.95rem;
+}
+.hotspot-sub {
+  font-size: 0.78rem;
+  color: #a1a1aa;
+}
+.board-clue {
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: bold;
+  color: #fca5a5;
+  padding: 8px;
+  transition: filter 0.5s;
+}
+.board-clue.blurred {
+  filter: blur(11px);
+  user-select: none;
+}
+
+/* 底部道具欄與氧氣條 */
+.bottom-hud {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(10, 10, 12, 0.92);
+  border-top: 1px solid #27272a;
+  padding: 10px 16px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.breath-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  color: #d4d4d8;
+  margin-bottom: 4px;
+}
+#hold-breath-btn {
+  background: #1e293b;
+  color: #38bdf8;
+  border: 1px solid #0284c7;
+  padding: 2px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.78rem;
+}
+.oxygen-track {
+  width: 100%;
+  height: 7px;
+  background: #27272a;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#oxygen-bar {
+  width: 100%;
+  height: 100%;
+  background: #38bdf8;
+  transition: width 0.1s linear;
+}
+.inventory-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.inv-title {
+  font-size: 0.85rem;
+  color: #a1a1aa;
+}
+.inv-items {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.inv-chip {
+  background: #27272a;
+  border: 1px solid #eab308;
+  color: #fef08a;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.empty-inv {
+  font-size: 0.8rem;
+  color: #52525b;
+}
+
+/* 右側聊天室 */
+.chat-panel {
+  width: 300px;
+  background: #121215;
+  border-left: 1px solid #27272a;
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+}
+.chat-header {
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  font-weight: bold;
+  border-bottom: 1px solid #27272a;
+  color: #e4e4e7;
+}
+.chat-messages {
+  flex: 1;
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+.msg-item {
+  background: #1c1c21;
+  padding: 6px 9px;
+  border-radius: 6px;
+  line-height: 1.4;
+}
+.msg-item.sys {
+  background: rgba(180, 83, 9, 0.2);
+  color: #fcd34d;
+  font-size: 0.78rem;
+}
+.quick-phrases {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid #27272a;
+}
+.quick-phrases button {
+  flex: 1;
+  background: #27272a;
+  color: #d4d4d8;
+  border: none;
+  padding: 4px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.chat-input-box {
+  display: flex;
+  padding: 8px;
+  gap: 6px;
+  border-top: 1px solid #27272a;
+}
+.chat-input-box input {
+  flex: 1;
+  background: #09090b;
+  border: 1px solid #3f3f46;
+  color: #fff;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 0.85rem;
+}
+.chat-input-box button {
+  background: #b45309;
+  color: #fff;
+  border: none;
+  padding: 0 12px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* 互動彈窗 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 800;
+}
+.modal-box {
+  background: #18181b;
+  border: 1px solid #52525b;
+  border-radius: 10px;
+  padding: 22px;
+  width: 90%;
+  max-width: 440px;
+}
+.modal-box h3 {
+  margin-bottom: 12px;
+  color: #fbbf24;
+}
+#modal-body {
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: #e4e4e7;
+  margin-bottom: 18px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.modal-actions button {
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid #52525b;
+  background: #27272a;
+  color: #fff;
+  cursor: pointer;
+}
+.modal-actions button.primary {
+  background: #b45309;
+  border-color: #d97706;
+}
+.piano-keys {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.piano-keys button {
+  flex: 1;
+  height: 70px;
+  background: #f4f4f5;
+  color: #18181b;
+  font-weight: bold;
+  border: 1px solid #71717a;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.piano-keys button:active {
+  background: #fde047;
+}
