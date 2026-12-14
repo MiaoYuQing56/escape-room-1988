@@ -25,6 +25,44 @@
     <p id="caught-subtext">視線受干擾 6 秒，或等待隊友敲擊鐵櫃救援！</p>
   </div>
 
+  <!-- 全螢幕電影級通關畫面 -->
+  <div id="victory-overlay" class="hidden">
+    <div class="victory-card">
+      <div class="victory-badge">🌅 DAWN BREAKS · 時空裂縫已閉合</div>
+      <h1>1988 舊校舍檔案：成功逃脫！</h1>
+      <p class="victory-story">
+        午夜的機械校鐘發出最後一聲清脆鐘響，1988 年的記憶底片與 2026 年的廢墟塵埃在晨光中交會。<br />
+        教室木門緩緩敞開，你們成功打破了橫跨三十八年的時空輪迴！
+      </p>
+
+      <div class="victory-summary">
+        <h3>📜 本局雙生時空破關檔案</h3>
+        <div class="summary-grid">
+          <div class="summary-item">
+            <span class="label">協力逃脫者</span>
+            <strong id="vic-players">1988 × 2026</strong>
+          </div>
+          <div class="summary-item">
+            <span class="label">置物櫃密碼</span>
+            <strong id="vic-code">--</strong>
+          </div>
+          <div class="summary-item">
+            <span class="label">鎮魂鋼琴旋律</span>
+            <strong id="vic-piano">--</strong>
+          </div>
+          <div class="summary-item">
+            <span class="label">最終校準時刻</span>
+            <strong id="vic-clock">--</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="victory-actions">
+        <button class="btn-victory-restart" onclick="resetRoom()">🔄 開啟下一局全新隨機挑戰</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 1. 登入大廳畫面 -->
   <div id="lobby-screen" class="screen active">
     <div class="lobby-card">
@@ -58,7 +96,6 @@
 
   <!-- 2. 遊戲主畫面 -->
   <div id="game-screen" class="screen">
-    <!-- 頂部狀態列 -->
     <header class="top-bar">
       <div class="status-left">
         <span id="era-badge" class="badge">1988 過去線</span>
@@ -74,22 +111,18 @@
       </div>
     </header>
 
-    <!-- 步驟任務指引列 -->
     <div class="quest-bar">
       <span class="quest-tag">📌 當前目標</span>
       <span id="quest-text">步驟 1/5：請【2026 現代線】玩家點擊「教室木門」敲門 3 下發出暗號！</span>
     </div>
 
-    <!-- 隊友被抓救援橫幅 -->
     <div id="rescue-banner" class="rescue-banner hidden">
       <span>⚠️ 警告！你的隊友 <strong id="caught-player-name"></strong> 沒憋住氣被怨靈發現了！</span>
       <button onclick="rescueTeammate()">🔨 敲擊鐵櫃吸引注意（救援隊友）</button>
     </div>
 
-    <!-- 主工作區：左側場景 ＋ 右側聊天室 -->
     <main class="main-layout">
       <div id="scene-container" class="scene-container">
-        <!-- 2026 現代線專屬：手電筒遮罩 ＋ 數位相機 REC 框線 -->
         <div id="flashlight-mask"></div>
         <div id="camera-hud-2026" class="camera-hud hidden">
           <div class="rec-dot">● REC [2026 靈異探測鏡頭]</div>
@@ -99,18 +132,15 @@
           <div class="hud-corner bottom-right"></div>
         </div>
 
-        <!-- 1988 過去線專屬：懷舊膠卷邊框 -->
         <div id="film-hud-1988" class="film-hud hidden">
           <div class="film-date">1988. 10. 31  PM 11:58  [舊藝能大樓 3F]</div>
         </div>
 
-        <!-- 互動熱區 1：大門 -->
         <div class="hotspot" style="top: 16%; left: 5%; width: 17%; height: 56%;" onclick="interactDoor()">
           <div class="hotspot-label">🚪 教室木門</div>
           <div class="hotspot-sub" id="door-status-text">已上鎖</div>
         </div>
 
-        <!-- 互動熱區 2：黑板／投影幕 -->
         <div class="hotspot" style="top: 14%; left: 27%; width: 44%; height: 35%;" onclick="interactBoard()">
           <div class="hotspot-label">📽️ 黑板與投影布幕</div>
           <div id="board-clue-box" class="board-clue blurred">
@@ -120,25 +150,21 @@
           <div class="hotspot-sub" id="board-status-text">布幕佈滿灰塵</div>
         </div>
 
-        <!-- 互動熱區 3：午夜校鐘 -->
         <div class="hotspot" style="top: 8%; left: 76%; width: 19%; height: 24%;" onclick="openClockModal()">
           <div class="hotspot-label">🕰️ 機械校鐘</div>
           <div class="hotspot-sub" id="clock-display-text">目前：09 : 30</div>
         </div>
 
-        <!-- 互動熱區 4：老舊直立鋼琴 -->
         <div class="hotspot" style="top: 55%; left: 26%; width: 27%; height: 30%;" onclick="openPianoModal()">
           <div class="hotspot-label">🎹 直立式鋼琴</div>
           <div class="hotspot-sub" id="piano-status-text">琴蓋緊閉</div>
         </div>
 
-        <!-- 互動熱區 5：13 號時空置物櫃 -->
         <div class="hotspot" style="top: 42%; left: 76%; width: 19%; height: 43%;" onclick="interactLocker()">
           <div class="hotspot-label">🗄️ 13 號置物櫃</div>
           <div class="hotspot-sub" id="locker-status-text">密碼鎖定中</div>
         </div>
 
-        <!-- 底部共享道具欄 ＋ 憋氣氧氣條 -->
         <div class="bottom-hud">
           <div class="breath-box">
             <div class="breath-header">
@@ -159,7 +185,6 @@
         </div>
       </div>
 
-      <!-- 右側即時聊天室 -->
       <aside class="chat-panel">
         <div class="chat-header">📻 [v2026-FINAL] 跨時空無線電</div>
         <div id="chat-messages" class="chat-messages"></div>
@@ -187,13 +212,12 @@
     </div>
   </div>
 
-  <!-- 雙 CDN 備援載入 MQTT，確保絕不漏載 -->
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <script>
     if (typeof mqtt === "undefined") {
       document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js"><\/script>');
     }
   </script>
-  <script src="app.js?v=2026final"></script>
+  <script src="app.js?v=2026victory"></script>
 </body>
 </html>

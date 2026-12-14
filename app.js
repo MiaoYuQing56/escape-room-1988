@@ -128,6 +128,8 @@ function generateRandomPuzzleState() {
   const startMinute = (targetMinute + 30) % 60;
 
   return {
+    player1988: "",
+    player2026: "",
     lockerCode: code,
     lockerUnlocked: false,
     pianoTarget: pianoTarget,
@@ -157,6 +159,7 @@ let myName = "";
 let myEra = "1988";
 let currentRoomId = "";
 let randomGhostInterval = null;
+let victoryChimePlayed = false;
 
 // ==========================================
 // 3. 恐怖遊戲音效引擎（自動解鎖 AudioContext）
@@ -342,6 +345,9 @@ function joinGame(era) {
 
   initAudio();
 
+  if (myEra === "1988") currentState.player1988 = myName;
+  else currentState.player2026 = myName;
+
   document.getElementById("lobby-screen").classList.remove("active");
   document.getElementById("game-screen").classList.add("active");
 
@@ -370,6 +376,9 @@ function joinGame(era) {
 
 function handleIncomingPacket(packet) {
   if (packet.type === "PLAYER_JOINED") {
+    if (packet.payload.era === "1988") currentState.player1988 = packet.payload.name;
+    if (packet.payload.era === "2026") currentState.player2026 = packet.payload.name;
+
     const joinText = `🔗 ${packet.payload.name}（${packet.payload.era} 時空）加入了房間！`;
     currentState.messages = [...(currentState.messages || []), { sender: "系統", text: joinText, sys: true }].slice(-45);
     renderChat();
@@ -381,7 +390,9 @@ function handleIncomingPacket(packet) {
   } else if (packet.type === "REQUEST_SYNC") {
     sendPacket("FULL_SYNC", currentState);
   } else if (packet.type === "FULL_SYNC") {
-    currentState = { ...currentState, ...packet.payload };
+    const keep1988 = myEra === "1988" ? myName : (packet.payload.player1988 || currentState.player1988);
+    const keep2026 = myEra === "2026" ? myName : (packet.payload.player2026 || currentState.player2026);
+    currentState = { ...currentState, ...packet.payload, player1988: keep1988, player2026: keep2026 };
     applyState(currentState);
   } else if (packet.type === "STATE_PATCH") {
     currentState = { ...currentState, ...packet.payload };
@@ -408,7 +419,10 @@ function pushChat(sender, text, sys = false) {
 
 function resetRoom() {
   const fresh = generateRandomPuzzleState();
+  fresh.player1988 = currentState.player1988;
+  fresh.player2026 = currentState.player2026;
   fresh.messages = [{ sender: "系統", text: `${myName} 重新隨機生成了一局全新謎題！`, sys: true }];
+  victoryChimePlayed = false;
   currentState = fresh;
   applyState(currentState);
   sendPacket("FULL_SYNC", currentState);
@@ -416,7 +430,7 @@ function resetRoom() {
 }
 
 // ==========================================
-// 5. 畫面與開啟中彈窗同步更新
+// 5. 畫面與通關結算更新
 // ==========================================
 function applyState(state) {
   currentState = { ...currentState, ...state };
@@ -469,7 +483,7 @@ function applyState(state) {
 
   const rescueBanner = document.getElementById("rescue-banner");
   const jumpscare = document.getElementById("jumpscare-overlay");
-  if (currentState.caughtPlayer) {
+  if (currentState.caughtPlayer && !currentState.escaped) {
     if (currentState.caughtPlayer === myName) {
       jumpscare.classList.remove("hidden");
       rescueBanner.classList.add("hidden");
@@ -483,7 +497,6 @@ function applyState(state) {
     rescueBanner.classList.add("hidden");
   }
 
-  // 自動刷新開啟中的彈跳視窗（木門、鋼琴、置物櫃、機械校鐘）
   const modalTitle = document.getElementById("modal-title");
   const modalBackdrop = document.getElementById("modal-backdrop");
   if (!modalBackdrop.classList.contains("hidden")) {
@@ -499,13 +512,27 @@ function applyState(state) {
     }
   }
 
+  // 全螢幕黎明通關畫面顯示與隱藏控制
+  const victoryOverlay = document.getElementById("victory-overlay");
   if (currentState.escaped) {
-    showModal(
-      "🌅 黎明到來：成功逃出舊校舍！",
-      `<p>1988 與 2026 的時空裂縫已成功閉合，教室大門緩緩打開！</p>
-       <p style="margin-top:10px; color:#fde047;">你們成功破解了本局隨機生成的謎題！</p>`,
-      `<button class="primary" onclick="resetRoom(); closeModal();">開啟下一局隨機挑戰</button>`
-    );
+    closeModal();
+    const p1988 = currentState.player1988 || (myEra === "1988" ? myName : "過去線探索者");
+    const p2026 = currentState.player2026 || (myEra === "2026" ? myName : "現代線探索者");
+    const th = String(currentState.targetHour).padStart(2, "0");
+    const tm = String(currentState.targetMinute).padStart(2, "0");
+
+    document.getElementById("vic-players").textContent = `${p1988} (1988) × ${p2026} (2026)`;
+    document.getElementById("vic-code").textContent = currentState.lockerCode;
+    document.getElementById("vic-piano").textContent = (currentState.pianoTarget || []).join(" → ");
+    document.getElementById("vic-clock").textContent = `${th} : ${tm}`;
+
+    victoryOverlay.classList.remove("hidden");
+    if (!victoryChimePlayed) {
+      victoryChimePlayed = true;
+      playSolveChime();
+    }
+  } else {
+    victoryOverlay.classList.add("hidden");
   }
 }
 
@@ -828,9 +855,9 @@ function adjustClock(type) {
   if (!isEscaped) {
     openClockModal();
   } else {
-    playSolveChime();
+    pushChat("系統", "🌅 校鐘歸零！教室木門在晨光中敞開，成功逃出舊校舍！", true);
+    sendPacket("FULL_SYNC", currentState);
     setTimeout(() => sendPacket("FULL_SYNC", currentState), 350);
-    closeModal();
   }
 }
 
@@ -851,16 +878,19 @@ function startRandomGhostScheduler() {
 }
 
 function triggerGhostEvent() {
-  if (currentState.ghostState !== "safe") return;
+  if (currentState.ghostState !== "safe" || currentState.escaped) return;
   playRadioStatic(0.45, 0.3);
   pushChat("系統", "👣 警告！走廊傳來沉重腳步聲，3 秒後怨靈將抵達門外！", true);
   syncState({ ghostState: "warning" });
 
   setTimeout(() => {
+    if (currentState.escaped) return;
     syncState({ ghostState: "danger" });
     setTimeout(() => {
       syncState({ ghostState: "safe" });
-      pushChat("系統", "腳步聲漸漸遠去了……暫時安全。", true);
+      if (!currentState.escaped) {
+        pushChat("系統", "腳步聲漸漸遠去了……暫時安全。", true);
+      }
     }, 4000);
   }, 3000);
 }
@@ -939,7 +969,7 @@ window.addEventListener("keyup", (e) => {
 });
 
 setInterval(() => {
-  if (!document.getElementById("game-screen").classList.contains("active")) return;
+  if (!document.getElementById("game-screen").classList.contains("active") || currentState.escaped) return;
 
   if (isHoldingBreath) {
     oxygen = Math.max(0, oxygen - 1.5);
